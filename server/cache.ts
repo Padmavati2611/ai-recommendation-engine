@@ -43,7 +43,9 @@ class RecommendationCache {
         this.store.delete(key);
       }
     }
-    this.store.delete('popular');
+    for (const key of this.store.keys()) {
+      if (key.startsWith('popular:')) this.store.delete(key);
+    }
   }
 
   clear(): void {

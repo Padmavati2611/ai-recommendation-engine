@@ -11,6 +11,7 @@ const INTERACTION_WEIGHTS: Record<InteractionType, number> = {
   view: 1.0,
   click: 1.8,
   like: 3.2,
+  rating: 3.0,
   add_to_cart: 4.0,
   purchase: 5.5,
 };

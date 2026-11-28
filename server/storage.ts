@@ -7,14 +7,49 @@ import {
   createInteraction as dbCreateInteraction,
   deleteInteractionsByUserId,
   getAllInteractions as dbGetAllInteractions,
+  getAllItems as dbGetAllItems,
   getDb,
   getDbStats,
   getInteractionsByUserId,
   getItemByLegacyId,
+  getItemById,
+  getUserById,
   getUserByLegacyId,
   initializeDatabase,
   upsertUser,
 } from '../backend/database.js';
+
+const CATEGORY_PROFILES: Record<
+  string,
+  { tags: string[]; specs: string[]; semanticVector: number[] }
+> = {
+  Audio: {
+    tags: ['audio', 'wireless', 'sound', 'minimalist'],
+    specs: ['Curated Audio'],
+    semanticVector: [0.9, 0.1, 0.1, 0.1, 0.4, 0.75, 0.5, 0.3, 0.85, 0.4],
+  },
+  Workspace: {
+    tags: ['workspace', 'desk', 'productivity', 'minimalist'],
+    specs: ['Des Essential'],
+    semanticVector: [0.1, 0.9, 0.2, 0.0, 0.2, 0.4, 0.6, 0.1, 0.9, 0.4],
+  },
+  'Home & Living': {
+    tags: ['home', 'living', 'ambient', 'minimalist'],
+    specs: ['Home Essential'],
+    semanticVector: [0.1, 0.2, 0.75, 0.7, 0.1, 0.2, 0.3, 0.75, 0.85, 0.4],
+  },
+  'Carry & Travel': {
+    tags: ['travel', 'carry', 'portable', 'minimalist'],
+    specs: ['Travel Essential'],
+    semanticVector: [0.1, 0.3, 0.1, 0.2, 0.95, 0.35, 0.5, 0.35, 0.85, 0.4],
+  },
+};
+
+const DEFAULT_CATEGORY_PROFILE = {
+  tags: ['curated', 'minimalist'],
+  specs: ['Curated Item'],
+  semanticVector: [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.6, 0.3],
+};
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const LEGACY_JSON_FILE = path.join(DATA_DIR, 'store.json');
@@ -73,9 +108,7 @@ function seedUsers(): void {
   const insert = getDb().prepare(`
     INSERT INTO users (name, email, legacy_id)
     VALUES (?, ?, ?)
-    ON CONFLICT(email) DO UPDATE SET
-      name = excluded.name,
-      legacy_id = COALESCE(users.legacy_id, excluded.legacy_id)
+    ON CONFLICT(email) DO NOTHING
   `);
 
   for (const persona of USER_PERSONAS) {
@@ -87,14 +120,7 @@ function seedItems(): void {
   const insert = getDb().prepare(`
     INSERT INTO items (name, category, description, legacy_id, price, rating, image, stock_status)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(legacy_id) DO UPDATE SET
-      name = excluded.name,
-      category = excluded.category,
-      description = excluded.description,
-      price = excluded.price,
-      rating = excluded.rating,
-      image = excluded.image,
-      stock_status = excluded.stock_status
+    ON CONFLICT(legacy_id) DO NOTHING
   `);
 
   for (const product of PRODUCTS) {
@@ -236,12 +262,57 @@ function mapInteractionRow(row: any): Interaction {
   };
 }
 
+function finiteNumber(value: unknown, fallback: number): number {
+  if (value == null || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function buildProductFromItemRow(row: any): Product {
+  const legacyProduct = PRODUCTS.find((p) => p.id === String(row.legacy_id ?? ''));
+  const category = String(row.category ?? legacyProduct?.category ?? '').trim() || 'Home & Living';
+  const profile = CATEGORY_PROFILES[category] ?? DEFAULT_CATEGORY_PROFILE;
+  const name = String(row.name ?? legacyProduct?.name ?? '').trim() || `Item ${row.id}`;
+  const description = String(row.description ?? legacyProduct?.description ?? '').trim();
+  const text = `${name} ${description}`.toLowerCase();
+  const semanticVector = [...(legacyProduct?.semanticVector ?? profile.semanticVector)];
+
+  if (!legacyProduct) {
+    if (/wireless|bluetooth/.test(text)) semanticVector[5] = Math.min(1, semanticVector[5] + 0.3);
+    if (/aluminum|metal|steel/.test(text)) semanticVector[6] = Math.min(1, semanticVector[6] + 0.3);
+    if (/walnut|ceramic|wood|organic/.test(text)) {
+      semanticVector[7] = Math.min(1, semanticVector[7] + 0.3);
+    }
+    if (/travel|portable/.test(text)) semanticVector[4] = Math.min(1, semanticVector[4] + 0.3);
+  }
+
+  return {
+    id: String(row.legacy_id ?? row.id),
+    name,
+    category: category as Product['category'],
+    price: finiteNumber(row.price, legacyProduct?.price ?? 0),
+    rating: Math.max(0, Math.min(5, finiteNumber(row.rating, legacyProduct?.rating ?? 0))),
+    reviewCount: legacyProduct?.reviewCount ?? 0,
+    description,
+    specs: legacyProduct?.specs ?? profile.specs,
+    tags: legacyProduct?.tags ?? profile.tags,
+    image: String(row.image ?? legacyProduct?.image ?? ''),
+    stockStatus: (String(row.stock_status ?? legacyProduct?.stockStatus ?? 'In Stock') ===
+    'Limited Run'
+      ? 'Limited Run'
+      : 'In Stock') as Product['stockStatus'],
+    popularityScore: legacyProduct?.popularityScore ?? 0.5,
+    semanticVector,
+  };
+}
+
 export function getAllProducts(): Product[] {
-  return PRODUCTS;
+  ensureInitialized();
+  return (dbGetAllItems() as any[]).map(buildProductFromItemRow);
 }
 
 export function getProductById(productId: string): Product | undefined {
-  return PRODUCTS.find((p) => p.id === productId);
+  return getAllProducts().find((product) => product.id === productId);
 }
 
 export function getUserPersonas(): UserPersona[] {
@@ -258,7 +329,8 @@ export function getAllInteractions(): Interaction[] {
 
 export function getUserInteractions(userId: string): Interaction[] {
   ensureInitialized();
-  const user = getUserByLegacyId(userId);
+  const user =
+    getUserByLegacyId(userId) ?? (/^\d+$/.test(userId) ? getUserById(Number(userId)) : null);
   if (!user) return [];
   const rows = getInteractionsByUserId(user.id) as any[];
   return rows
@@ -271,17 +343,21 @@ export function recordInteraction(input: {
   productId: string;
   interactionType: InteractionType;
   source?: InteractionSource;
+  rating?: number | null;
 }): Interaction {
   ensureInitialized();
 
   const user =
     getUserByLegacyId(input.userId) ??
+    (/^\d+$/.test(input.userId) ? getUserById(Number(input.userId)) : null) ??
     upsertUser({
       name: String(input.userId),
       email: `${String(input.userId).toLowerCase().replace(/[^a-z0-9]+/g, '_')}@local.atelier`,
       legacyId: String(input.userId),
     } as any);
-  const item = getItemByLegacyId(input.productId);
+  const item =
+    getItemByLegacyId(input.productId) ??
+    (/^\d+$/.test(input.productId) ? getItemById(Number(input.productId)) : null);
   if (!item) {
     throw new Error(`Product '${input.productId}' not found in database.`);
   }
@@ -290,7 +366,7 @@ export function recordInteraction(input: {
     userId: user.id,
     itemId: item.id,
     interactionType: input.interactionType,
-    rating: null,
+    rating: input.rating ?? null,
     source: input.source ?? 'catalog',
     createdAt: new Date().toISOString(),
   } as any);
@@ -317,7 +393,8 @@ export function getRequestMetrics(): {
 
 export function resetUserInteractions(userId: string): void {
   ensureInitialized();
-  const user = getUserByLegacyId(userId);
+  const user =
+    getUserByLegacyId(userId) ?? (/^\d+$/.test(userId) ? getUserById(Number(userId)) : null);
   if (!user) return;
   deleteInteractionsByUserId(user.id);
 }

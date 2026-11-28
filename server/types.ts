@@ -1,4 +1,4 @@
-export type InteractionType = 'view' | 'click' | 'like' | 'add_to_cart' | 'purchase';
+export type InteractionType = 'view' | 'click' | 'like' | 'rating' | 'add_to_cart' | 'purchase';
 
 export type InteractionSource = 'catalog' | 'recommended' | 'feed' | 'similar' | 'popular';
 

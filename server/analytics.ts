@@ -27,6 +27,7 @@ export function computeAnalyticsSummary(k = 4): AnalyticsSummary {
     view: 0,
     click: 0,
     like: 0,
+    rating: 0,
     add_to_cart: 0,
     purchase: 0,
   };

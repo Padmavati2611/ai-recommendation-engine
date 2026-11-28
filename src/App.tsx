@@ -58,7 +58,9 @@ export default function App() {
 
   const [recData, setRecData] = useState<RecommendationsResponse | null>(null);
   const [loadingRecs, setLoadingRecs] = useState(true);
+  const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
   const [carouselOffset, setCarouselOffset] = useState(0);
+  const [apiStatus, setApiStatus] = useState<{ connected: boolean; items: number } | null>(null);
 
   const [feedData, setFeedData] = useState<FeedResponse | null>(null);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
@@ -125,18 +127,22 @@ export default function App() {
 
   const fetchRecommendationsAndFeed = useCallback(async (userId: string) => {
     setLoadingRecs(true);
+    setRecommendationsError(null);
     try {
       const [recRes, feedRes, intRes] = await Promise.all([
-        fetch(`/api/recommendations/${encodeURIComponent(userId)}?k=6`),
+        fetch('/api/recommendations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: userId, k: 6 }),
+        }),
         fetch(`/api/feed/${encodeURIComponent(userId)}`),
         fetch(`/api/interactions/${encodeURIComponent(userId)}`),
       ]);
 
-      if (recRes.ok) {
-        const recJson = (await recRes.json()) as RecommendationsResponse;
-        setRecData(recJson);
-        setCarouselOffset(0);
-      }
+      if (!recRes.ok) throw new Error(`HTTP ${recRes.status}`);
+      const recJson = (await recRes.json()) as RecommendationsResponse;
+      setRecData(recJson);
+      setCarouselOffset(0);
 
       if (feedRes.ok) {
         const feedJson = (await feedRes.json()) as FeedResponse;
@@ -155,8 +161,24 @@ export default function App() {
         }
         setLikedIds(liked);
       }
+    } catch (err) {
+      setRecommendationsError(err instanceof Error ? err.message : 'Failed to load recommendations');
     } finally {
       setLoadingRecs(false);
+    }
+  }, []);
+
+  const fetchHealth = useCallback(async () => {
+    try {
+      const res = await fetch('/api/health');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setApiStatus({
+        connected: Boolean(data?.database?.connected),
+        items: Number(data?.database?.items ?? 0),
+      });
+    } catch {
+      setApiStatus({ connected: false, items: 0 });
     }
   }, []);
 
@@ -177,7 +199,8 @@ export default function App() {
 
   useEffect(() => {
     void fetchUsers();
-  }, [fetchUsers]);
+    void fetchHealth();
+  }, [fetchUsers, fetchHealth]);
 
   useEffect(() => {
     void fetchProducts();
@@ -502,7 +525,11 @@ export default function App() {
               )}
             </div>
 
-            {loadingRecs ? (
+            {recommendationsError ? (
+              <div className="mt-6 rounded-xl border border-[#DC2626]/30 bg-[#FEF2F2] p-6 text-sm text-[#991B1B]">
+                Error loading recommendations: {recommendationsError}
+              </div>
+            ) : loadingRecs ? (
               <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
                 {[0, 1, 2].map((i) => (
                   <div key={i} className="h-96 animate-pulse rounded-xl bg-[#F2F0EB]" />
@@ -779,7 +806,16 @@ export default function App() {
 
       <footer className="border-t border-[#E6E2DA] bg-white">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-6 py-8 text-xs text-[#78716C] sm:flex-row sm:items-center">
-          <span>Atelier Curated — AI Recommendation Engine</span>
+          <span>
+            Atelier Curated — AI Recommendation Engine ·{' '}
+            <span className={apiStatus?.connected ? 'text-[#065F46]' : 'text-[#991B1B]'}>
+              {apiStatus?.connected
+                ? `API + SQLite connected (${apiStatus.items} items)`
+                : apiStatus
+                  ? 'API / SQLite unavailable'
+                  : 'Checking API…'}
+            </span>
+          </span>
           <div className="flex items-center gap-6">
             <button
               type="button"

@@ -1,5 +1,5 @@
 import dotenv from 'dotenv';
-import express from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { computeAnalyticsSummary } from './server/analytics.ts';
@@ -42,6 +42,7 @@ const VALID_INTERACTION_TYPES = new Set<InteractionType>([
   'view',
   'click',
   'like',
+  'rating',
   'add_to_cart',
   'purchase',
 ]);
@@ -54,6 +55,244 @@ const VALID_SOURCES = new Set<InteractionSource>([
   'popular',
 ]);
 
+class HttpError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function sendInternalError(res: Response, error: unknown, fallback: string): void {
+  console.error(fallback, error);
+  res.status(500).json({
+    error: error instanceof Error ? error.message : fallback,
+  });
+}
+
+function respondToError(res: Response, error: unknown, fallback: string): void {
+  if (error instanceof HttpError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
+  sendInternalError(res, error, fallback);
+}
+
+function requireObjectBody(body: unknown): Record<string, unknown> {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new HttpError(400, 'Request body must be a JSON object.');
+  }
+  return body as Record<string, unknown>;
+}
+
+function pickString(source: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return '';
+}
+
+function parseOptionalNumber(
+  value: unknown,
+  field: string,
+  min: number,
+  max: number,
+): number | null {
+  if (value == null || value === '') return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+    throw new HttpError(400, `${field} must be a number between ${min} and ${max}.`);
+  }
+  return parsed;
+}
+
+function parseItemId(raw: string): number {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new HttpError(400, 'A valid numeric item id is required.');
+  }
+  return id;
+}
+
+function parseCreateItemBody(body: unknown) {
+  const source = requireObjectBody(body);
+  const name = pickString(source, 'name');
+  const category = pickString(source, 'category');
+  if (!name) throw new HttpError(400, 'name is required and must be a non-empty string.');
+  if (!category) throw new HttpError(400, 'category is required and must be a non-empty string.');
+
+  const descriptionValue = source.description;
+  const imageValue = source.image;
+  const stockValue = source.stockStatus ?? source.stock_status;
+
+  return {
+    name,
+    category,
+    description:
+      descriptionValue == null
+        ? ''
+        : typeof descriptionValue === 'string'
+          ? descriptionValue.trim()
+          : (() => {
+              throw new HttpError(400, 'description must be a string.');
+            })(),
+    price: parseOptionalNumber(source.price, 'price', 0, 1_000_000),
+    rating: parseOptionalNumber(source.rating, 'rating', 0, 5),
+    image:
+      imageValue == null
+        ? null
+        : typeof imageValue === 'string'
+          ? imageValue.trim() || null
+          : (() => {
+              throw new HttpError(400, 'image must be a string.');
+            })(),
+    stockStatus:
+      stockValue == null
+        ? null
+        : typeof stockValue === 'string'
+          ? stockValue.trim() || null
+          : (() => {
+              throw new HttpError(400, 'stockStatus must be a string.');
+            })(),
+  };
+}
+
+function parseUpdateItemBody(body: unknown) {
+  const source = requireObjectBody(body);
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(source, key);
+  const allowed = ['name', 'category', 'description', 'price', 'rating', 'image', 'stockStatus'];
+  if (!allowed.some((key) => has(key) || (key === 'stockStatus' && has('stock_status')))) {
+    throw new HttpError(400, 'Provide at least one field to update.');
+  }
+
+  const updates: Record<string, unknown> = {};
+  if (has('name')) {
+    const value = pickString(source, 'name');
+    if (!value) throw new HttpError(400, 'name must be a non-empty string.');
+    updates.name = value;
+  }
+  if (has('category')) {
+    const value = pickString(source, 'category');
+    if (!value) throw new HttpError(400, 'category must be a non-empty string.');
+    updates.category = value;
+  }
+  if (has('description')) {
+    if (source.description != null && typeof source.description !== 'string') {
+      throw new HttpError(400, 'description must be a string.');
+    }
+    updates.description = typeof source.description === 'string' ? source.description.trim() : null;
+  }
+  if (has('price')) updates.price = parseOptionalNumber(source.price, 'price', 0, 1_000_000);
+  if (has('rating')) updates.rating = parseOptionalNumber(source.rating, 'rating', 0, 5);
+  if (has('image')) {
+    if (source.image != null && typeof source.image !== 'string') {
+      throw new HttpError(400, 'image must be a string.');
+    }
+    updates.image = typeof source.image === 'string' ? source.image.trim() || null : null;
+  }
+  if (has('stockStatus') || has('stock_status')) {
+    const value = source.stockStatus ?? source.stock_status;
+    if (value != null && typeof value !== 'string') {
+      throw new HttpError(400, 'stockStatus must be a string.');
+    }
+    updates.stockStatus = typeof value === 'string' ? value.trim() || null : null;
+  }
+
+  return updates;
+}
+
+function handleHealth(_req: Request, res: Response): void {
+  try {
+    res.json({
+      status: 'ok',
+      service: 'AI Recommendation Engine',
+      api: 'Day 10 REST API',
+      database: { connected: true, ...getDatabaseHealth() },
+      cache: recommendationCache.stats(),
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    res.status(500).json({
+      status: 'error',
+      service: 'AI Recommendation Engine',
+      database: { connected: false },
+      error: error instanceof Error ? error.message : 'Database health check failed',
+      timestamp: new Date().toISOString(),
+    });
+  }
+}
+
+function handleGetItems(_req: Request, res: Response): void {
+  try {
+    const items = getAllItems();
+    res.json({ total: items.length, items });
+  } catch (error) {
+    sendInternalError(res, error, 'Failed to retrieve items.');
+  }
+}
+
+function handleCreateItem(req: Request, res: Response): void {
+  try {
+    const item = createItem(parseCreateItemBody(req.body) as any);
+    recommendationCache.clear();
+    res.status(201).json({ item });
+  } catch (error) {
+    respondToError(res, error, 'Failed to create item.');
+  }
+}
+
+function handleUpdateItem(req: Request, res: Response): void {
+  try {
+    const id = parseItemId(req.params.id);
+    if (!getDbItemById(id)) throw new HttpError(404, `Item ${id} not found.`);
+    const item = updateItem(id, parseUpdateItemBody(req.body));
+    recommendationCache.clear();
+    res.json({ item });
+  } catch (error) {
+    respondToError(res, error, 'Failed to update item.');
+  }
+}
+
+function handleDeleteItem(req: Request, res: Response): void {
+  try {
+    const id = parseItemId(req.params.id);
+    if (!getDbItemById(id)) throw new HttpError(404, `Item ${id} not found.`);
+    deleteItem(id);
+    recommendationCache.clear();
+    res.json({ status: 'deleted', id });
+  } catch (error) {
+    respondToError(res, error, 'Failed to delete item.');
+  }
+}
+
+function handleCreateRecommendations(req: Request, res: Response): void {
+  try {
+    const source = requireObjectBody(req.body ?? {});
+    const userId = pickString(source, 'user_id', 'userId') || 'guest_new_user';
+    const rawK = source.k ?? source.limit ?? 6;
+    const k = parseOptionalNumber(rawK, 'k', 1, 12) ?? 6;
+    const cacheKey = `recs:${userId}:k=${k}`;
+    const cached = recommendationCache.get<Omit<RecommendationsResponse, 'cacheHit'>>(cacheKey);
+
+    if (cached) {
+      incrementRecommendationMetrics(cached.recommendations.length);
+      res.json({ ...cached, cacheHit: true });
+      return;
+    }
+
+    const recommender = new HybridRecommender(getAllProducts());
+    const result = recommender.recommendForUser(userId, getAllInteractions(), k, false);
+    recommendationCache.set(cacheKey, result);
+    incrementRecommendationMetrics(result.recommendations.length);
+    res.json({ ...result, cacheHit: false });
+  } catch (error) {
+    respondToError(res, error, 'Failed to generate recommendations.');
+  }
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT ?? 3000);
@@ -65,7 +304,7 @@ async function startServer() {
   // CORS headers for local API consumers
   app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     if (req.method === 'OPTIONS') {
       res.sendStatus(204);
@@ -74,27 +313,9 @@ async function startServer() {
     next();
   });
 
-  // 1. Health Check
-  app.get('/health', (_req, res) => {
-    try {
-      const db = getDatabaseHealth();
-      res.json({
-        status: 'ok',
-        service: 'AI Recommendation Engine',
-        database: { connected: true, ...db },
-        cache: recommendationCache.stats(),
-        timestamp: new Date().toISOString(),
-      });
-    } catch (error) {
-      res.status(500).json({
-        status: 'error',
-        service: 'AI Recommendation Engine',
-        database: { connected: false },
-        error: error instanceof Error ? error.message : 'Database health check failed',
-        timestamp: new Date().toISOString(),
-      });
-    }
-  });
+  // 1. Health Check (existing /health plus Day 10 /api/health alias)
+  app.get('/health', handleHealth);
+  app.get('/api/health', handleHealth);
 
   // 2. Users / Personas
   app.get('/api/users', (_req, res) => {
@@ -201,6 +422,9 @@ async function startServer() {
     res.json({ productId: product_id, cacheHit: false, recommendations });
   });
 
+  // 7a. Day 10 POST recommendations — uses the same hybrid engine and cache as the GET routes
+  app.post('/api/recommendations', handleCreateRecommendations);
+
   // 7. Personalized Recommendations for User
   app.get('/api/recommendations/:user_id', (req, res) => {
     const { user_id } = req.params;
@@ -238,62 +462,76 @@ async function startServer() {
     res.json({ ...feed, cacheHit: false });
   });
 
-  // 9. User Interactions Tracking
-  app.get('/api/interactions/:user_id', (req, res) => {
-    const items = getUserInteractions(req.params.user_id);
-    res.json({ userId: req.params.user_id, total: items.length, interactions: items });
+  // 9. User Interactions Tracking (SQLite-backed)
+  app.get('/api/interactions/:userId', (req, res) => {
+    try {
+      const items = getUserInteractions(req.params.userId);
+      res.json({ userId: req.params.userId, total: items.length, interactions: items });
+    } catch (error) {
+      sendInternalError(res, error, 'Failed to retrieve interactions.');
+    }
   });
 
   app.post('/api/interactions', (req, res) => {
-    const { user_id, userId, product_id, productId, interaction_type, interactionType, source } =
-      req.body ?? {};
+    try {
+      const source = requireObjectBody(req.body ?? {});
+      const resolvedUserId = pickString(source, 'user_id', 'userId').slice(0, 80);
+      const resolvedProductId = pickString(source, 'product_id', 'productId', 'item_id', 'itemId');
+      const resolvedType = pickString(
+        source,
+        'interaction_type',
+        'interactionType',
+        'type',
+      ) as InteractionType;
+      const requestedSource = pickString(source, 'source') || 'catalog';
+      const rating = parseOptionalNumber(source.rating, 'rating', 1, 5);
 
-    const resolvedUserId = String(user_id ?? userId ?? '').trim();
-    const resolvedProductId = String(product_id ?? productId ?? '').trim();
-    const resolvedType = String(interaction_type ?? interactionType ?? '').trim() as InteractionType;
-    const resolvedSource = String(source ?? 'catalog').trim() as InteractionSource;
+      if (!resolvedUserId) throw new HttpError(400, 'user_id is required.');
+      if (!resolvedProductId) throw new HttpError(400, 'product_id is required.');
+      if (!getProductById(resolvedProductId)) {
+        throw new HttpError(404, `Product '${resolvedProductId}' not found.`);
+      }
+      if (!VALID_INTERACTION_TYPES.has(resolvedType)) {
+        throw new HttpError(
+          400,
+          `Invalid interaction_type '${resolvedType}'. Expected one of: view, click, like, rating, add_to_cart, purchase.`,
+        );
+      }
+      if (resolvedType === 'rating' && rating == null) {
+        throw new HttpError(400, 'rating is required when interaction_type is "rating".');
+      }
 
-    if (!resolvedUserId) {
-      res.status(400).json({ error: 'user_id is required.' });
-      return;
-    }
+      const safeSource: InteractionSource = VALID_SOURCES.has(requestedSource as InteractionSource)
+        ? (requestedSource as InteractionSource)
+        : 'catalog';
 
-    if (!resolvedProductId || !getProductById(resolvedProductId)) {
-      res.status(404).json({ error: `Product '${resolvedProductId}' not found.` });
-      return;
-    }
-
-    if (!VALID_INTERACTION_TYPES.has(resolvedType)) {
-      res.status(400).json({
-        error: `Invalid interaction_type '${resolvedType}'. Expected one of: view, click, like, add_to_cart, purchase.`,
+      const created = recordInteraction({
+        userId: resolvedUserId,
+        productId: resolvedProductId,
+        interactionType: resolvedType,
+        source: safeSource,
+        rating,
       });
-      return;
+
+      recommendationCache.invalidateUser(resolvedUserId);
+
+      res.status(201).json({
+        status: 'recorded',
+        interaction: created,
+      });
+    } catch (error) {
+      respondToError(res, error, 'Failed to record interaction.');
     }
-
-    const safeSource: InteractionSource = VALID_SOURCES.has(resolvedSource)
-      ? resolvedSource
-      : 'catalog';
-
-    const created = recordInteraction({
-      userId: resolvedUserId,
-      productId: resolvedProductId,
-      interactionType: resolvedType,
-      source: safeSource,
-    });
-
-    recommendationCache.invalidateUser(resolvedUserId);
-
-    res.status(201).json({
-      status: 'recorded',
-      interaction: created,
-    });
   });
 
-  app.delete('/api/interactions/:user_id', (req, res) => {
-    const { user_id } = req.params;
-    resetUserInteractions(user_id);
-    recommendationCache.invalidateUser(user_id);
-    res.json({ status: 'reset', userId: user_id });
+  app.delete('/api/interactions/:userId', (req, res) => {
+    try {
+      resetUserInteractions(req.params.userId);
+      recommendationCache.invalidateUser(req.params.userId);
+      res.json({ status: 'reset', userId: req.params.userId });
+    } catch (error) {
+      sendInternalError(res, error, 'Failed to reset interactions.');
+    }
   });
 
   // 10. Analytics & Evaluation Metrics
@@ -323,82 +561,16 @@ async function startServer() {
     }
   });
 
-  app.get('/api/db/items', (_req, res) => {
-    try {
-      const items = getAllItems();
-      res.json({ total: items.length, items });
-    } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to retrieve items.' });
-    }
-  });
+  // 11. Item CRUD APIs — Day 10 canonical routes with Day 9 aliases (shared handlers)
+  app.get('/api/items', handleGetItems);
+  app.post('/api/items', handleCreateItem);
+  app.put('/api/items/:id', handleUpdateItem);
+  app.delete('/api/items/:id', handleDeleteItem);
 
-  app.post('/api/db/items', (req, res) => {
-    try {
-      const { name, category, description, price, rating, image, stockStatus } = req.body ?? {};
-      if (!name || !category) {
-        res.status(400).json({ error: 'name and category are required.' });
-        return;
-      }
-      const item = createItem({
-        name: String(name),
-        category: String(category),
-        description: description == null ? '' : String(description),
-        price: price == null ? null : Number(price),
-        rating: rating == null ? null : Number(rating),
-        image: image == null ? null : String(image),
-        stockStatus: stockStatus == null ? null : String(stockStatus),
-      } as any);
-      res.status(201).json({ item });
-    } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to create item.' });
-    }
-  });
-
-  app.put('/api/db/items/:id', (req, res) => {
-    try {
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id) || id <= 0) {
-        res.status(400).json({ error: 'A valid numeric item id is required.' });
-        return;
-      }
-      const existing = getDbItemById(id);
-      if (!existing) {
-        res.status(404).json({ error: `Item ${id} not found.` });
-        return;
-      }
-      const { name, category, description, price, rating, image, stockStatus } = req.body ?? {};
-      const updated = updateItem(id, {
-        name,
-        category,
-        description,
-        price,
-        rating,
-        image,
-        stockStatus,
-      });
-      res.json({ item: updated });
-    } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to update item.' });
-    }
-  });
-
-  app.delete('/api/db/items/:id', (req, res) => {
-    try {
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id) || id <= 0) {
-        res.status(400).json({ error: 'A valid numeric item id is required.' });
-        return;
-      }
-      const deleted = deleteItem(id);
-      if (!deleted) {
-        res.status(404).json({ error: `Item ${id} not found.` });
-        return;
-      }
-      res.json({ status: 'deleted', id });
-    } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to delete item.' });
-    }
-  });
+  app.get('/api/db/items', handleGetItems);
+  app.post('/api/db/items', handleCreateItem);
+  app.put('/api/db/items/:id', handleUpdateItem);
+  app.delete('/api/db/items/:id', handleDeleteItem);
 
   app.get('/api/db/interactions', (req, res) => {
     try {
@@ -470,6 +642,8 @@ async function startServer() {
     .method { font-family: monospace; font-weight: 700; font-size: 13px; padding: 3px 8px; border-radius: 5px; margin-right: 10px; }
     .get { background: #ECFDF5; color: #065F46; }
     .post { background: #EFF6FF; color: #1E40AF; }
+    .put { background: #FFFBEB; color: #92400E; }
+    .delete { background: #FEF2F2; color: #991B1B; }
     code { font-family: monospace; font-size: 14px; }
     a { color: #9A3412; text-decoration: none; font-weight: 500; }
     a:hover { text-decoration: underline; }
@@ -478,24 +652,40 @@ async function startServer() {
 <body>
   <h1>AI Recommendation Engine API</h1>
   <p class="sub">Live REST endpoints for product catalog, interaction tracking, hybrid AI recommendations, caching, and offline evaluation. <a href="/">Return to Website →</a></p>
-  <div class="endpoint"><span class="method get">GET</span><code><a href="/health">/health</a></code> — Server health & cache statistics</div>
-  <div class="endpoint"><span class="method get">GET</span><code><a href="/api/products">/api/products?q=&category=&sort=</a></code> — Searchable & filterable product catalog</div>
+  <div class="endpoint"><span class="method get">GET</span><code><a href="/api/health">/api/health</a></code> (alias <code>/health</code>) — Server + SQLite health, DB stats, cache stats</div>
+  <div class="endpoint"><span class="method get">GET</span><code><a href="/api/items">/api/items</a></code> (alias <code>/api/db/items</code>) — Read all SQLite items</div>
+  <div class="endpoint"><span class="method post">POST</span><code>/api/items</code> — Create item. Body: <code>{"name":"Wireless Headphones","category":"Electronics","description":"Bluetooth wireless headphones"}</code></div>
+  <div class="endpoint"><span class="method put">PUT</span><code>/api/items/{id}</code> — Update item name, category, description, price, rating, image or stockStatus</div>
+  <div class="endpoint"><span class="method delete">DELETE</span><code>/api/items/{id}</code> — Delete item (FK cascade removes its interactions)</div>
+  <div class="endpoint"><span class="method get">GET</span><code><a href="/api/products">/api/products?q=&category=&sort=</a></code> — Searchable catalog backed by SQLite items</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/products/prod-audio-01">/api/products/{product_id}</a></code> — Single product details</div>
+  <div class="endpoint"><span class="method post">POST</span><code>/api/recommendations</code> — Day 10 recommendations. Body: <code>{"user_id":"alex_chen","k":6}</code></div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/recommendations/alex_chen">/api/recommendations/{user_id}</a></code> — Hybrid personalized recommendations (or popular fallback for new users)</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/recommendations/similar/prod-audio-01">/api/recommendations/similar/{product_id}</a></code> — Vector cosine similar items</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/recommendations/popular">/api/recommendations/popular</a></code> — Popular & top-rated fallback items</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/feed/alex_chen">/api/feed/{user_id}</a></code> — Personalized feed (Recommended, Popular, Recently Viewed, Similar)</div>
-  <div class="endpoint"><span class="method post">POST</span><code>/api/interactions</code> — Track view, click, like, add_to_cart, or purchase</div>
+  <div class="endpoint"><span class="method post">POST</span><code>/api/interactions</code> — Track view, click, like, rating, add_to_cart, or purchase</div>
+  <div class="endpoint"><span class="method get">GET</span><code><a href="/api/interactions/alex_chen">/api/interactions/{userId}</a></code> — SQLite interaction history for a user</div>
    <div class="endpoint"><span class="method get">GET</span><code><a href="/api/analytics">/api/analytics</a></code> — CTR, Precision@K, Recall@K, Catalog Coverage, and Category stats</div>
    <div class="endpoint"><span class="method post">POST</span><code>/api/db/users</code> — Create DB user (Day 9 CRUD)</div>
-
-  <div class="endpoint"><span class="method get">GET</span><code>/api/db/items</code> — Read DB items</div>
-
-  <div class="endpoint"><span class="method post">POST</span><code>/api/db/items</code> — Create DB item</div>
 
   <div class="endpoint"><span class="method post">POST</span><code>/api/assistant</code> — AI Shopping Assistant chat; secure server-side Gemini with catalog-engine fallback. Body: <code>{"message":"...","userId":"alex_chen","history":[]}</code></div>
 </body>
 </html>`);
+  });
+
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const err = error as { type?: string; message?: string };
+    if (err?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request body is too large.' });
+      return;
+    }
+    console.error('Unhandled API error:', error);
+    res.status(500).json({ error: 'Internal server error.' });
   });
 
   // Vite dev middleware vs Production static serving

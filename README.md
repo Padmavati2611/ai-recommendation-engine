@@ -35,9 +35,11 @@ ai-recommendation-engine/
 │   ├── recommendations.db       # SQLite DB file (auto-created at runtime)
 │   └── store.json               # Legacy store (migrated into SQLite on startup)
 ├── docs/
-│   └── day9/
-│       ├── database_documentation.md
-│       └── database_schema.png
+│   ├── day9/
+│   │   ├── database_documentation.md
+│   │   └── database_schema.png
+│   └── day10/
+│       └── api_documentation.md          # Day 10 API docs
 ├── server/
 │   ├── analytics.ts
 │   ├── assistant.ts
@@ -195,6 +197,44 @@ curl -X DELETE http://localhost:3000/api/db/items/1
   **Solution:** Kept existing endpoints and added new `/api/db/*` CRUD endpoints for Day 9 requirements.
 - **Challenge:** Avoid extra native dependencies.  
   **Solution:** Used Node built-in `node:sqlite` with parameterized queries.
+
+## Day 10 — Backend Development and API Integration
+
+Day 10 exposes the existing SQLite database and recommendation engine through a documented REST API used by the React frontend. All Day 9 routes and UI features remain available.
+
+### New / canonical endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Check backend + SQLite connection (alias: `/health`) |
+| GET | `/api/items` | List SQLite items (alias: `/api/db/items`) |
+| POST | `/api/items` | Create an item |
+| PUT | `/api/items/:id` | Update an item |
+| DELETE | `/api/items/:id` | Delete an item safely |
+| POST | `/api/interactions` | Save view / click / like / rating / add_to_cart / purchase |
+| GET | `/api/interactions/:userId` | Read a user's interaction history |
+| POST | `/api/recommendations` | Hybrid recommendations from the existing engine |
+
+Full request/response examples, error codes, testing steps, and challenges are in [`docs/day10/api_documentation.md`](docs/day10/api_documentation.md).
+
+### What changed
+
+- `server.ts` now hosts the canonical Day 10 routes, shared handlers for the old `/api/db/items` aliases, POST recommendations, and consistent JSON error handling (400/404/413/500).
+- `server/storage.ts` derives the product catalog from SQLite rows, accepts numeric or legacy IDs, stores optional `rating` values, and preserves existing DB records with `ON CONFLICT DO NOTHING` seeding.
+- `src/App.tsx` requests recommendations through `POST /api/recommendations`, shows recommendation errors, and displays live API + SQLite status in the footer.
+- The existing `/api/products`, feed, analytics, assistant, wishlist, and dashboard features are unchanged in behavior and styling.
+
+### Quick Day 10 test
+
+```bash
+npm run dev
+curl http://localhost:3000/api/health
+curl http://localhost:3000/api/items
+curl -X POST http://localhost:3000/api/items -H "Content-Type: application/json" \
+  -d "{\"name\":\"Wireless Headphones\",\"category\":\"Electronics\",\"description\":\"Bluetooth wireless headphones\"}"
+curl -X POST http://localhost:3000/api/recommendations -H "Content-Type: application/json" \
+  -d "{\"user_id\":\"alex_chen\",\"k\":3}"
+```
 
 ## Phase 8 – Wishlist / Favorites System
 
