@@ -95,8 +95,16 @@
       "interactionType": "click",
       "source": "recommended",
       "timestamp": "2026-11-25T15:30:00.000Z"
+    },
+    {
+      "id": "int-1795844525140-jbpaw",
+      "userId": "alex_chen",
+      "productId": "prod-carry-01",
+      "interactionType": "add_to_cart",
+      "source": "recommended",
+      "timestamp": "2026-11-28T05:42:05.140Z"
     }
   ],
-  "recommendationRequests": 20,
-  "recommendationImpressions": 92
+  "recommendationRequests": 22,
+  "recommendationImpressions": 104
 }
