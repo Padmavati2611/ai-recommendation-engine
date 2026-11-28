@@ -1,16 +1,23 @@
-import { ShoppingBag } from 'lucide-react';
+import { Heart, ShoppingBag } from 'lucide-react';
 
 interface NavbarProps {
   activeView: 'storefront' | 'analytics';
   onNavigate: (view: 'storefront' | 'analytics', anchorId?: string) => void;
   cartCount: number;
+  wishlistCount: number;
   onOpenCart: () => void;
 }
 
-export function Navbar({ activeView, onNavigate, cartCount, onOpenCart }: NavbarProps) {
+export function Navbar({
+  activeView,
+  onNavigate,
+  cartCount,
+  wishlistCount,
+  onOpenCart,
+}: NavbarProps) {
   return (
     <header className="sticky top-0 z-40 border-b border-[#E6E2DA] bg-[#FAF9F6]/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-6 py-4">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-4">
         <a
           href="#top"
           onClick={(e) => {
@@ -60,6 +67,16 @@ export function Navbar({ activeView, onNavigate, cartCount, onOpenCart }: Navbar
         </nav>
 
         <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('storefront', 'wishlist')}
+            aria-label={`Wishlist, ${wishlistCount} saved products`}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E6E2DA] bg-white px-3 py-2 text-sm font-medium text-[#141413] transition-colors duration-150 hover:border-[#141413] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] whitespace-nowrap shrink-0"
+          >
+            <Heart className="h-4 w-4 text-[#9A3412]" aria-hidden="true" />
+            <span className="hidden sm:inline">Wishlist</span>
+            <span className="font-mono tabular-nums">♡ {wishlistCount}</span>
+          </button>
           <button
             type="button"
             onClick={onOpenCart}

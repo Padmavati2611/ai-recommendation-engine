@@ -9,8 +9,9 @@ interface ProductCardProps {
   explanation?: string;
   score?: number;
   breakdown?: ScoreBreakdown;
-  isLiked?: boolean;
+  isWishlisted?: boolean;
   onSelect: (product: Product, source: InteractionSource) => void;
+  onToggleWishlist: (product: Product, source: InteractionSource) => void;
   onInteract: (
     product: Product,
     type: InteractionType,
@@ -24,8 +25,9 @@ export function ProductCard({
   explanation,
   score,
   breakdown,
-  isLiked = false,
+  isWishlisted = false,
   onSelect,
+  onToggleWishlist,
   onInteract,
 }: ProductCardProps) {
   const [imgError, setImgError] = useState(false);
@@ -34,7 +36,7 @@ export function ProductCard({
   return (
     <article className="group flex flex-col justify-between rounded-xl border border-[#E6E2DA] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-14px_rgba(20,20,19,0.18)]">
       <div>
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-xl bg-[#F2F0EB]">
+        <div className="relative aspect-4/3 w-full overflow-hidden rounded-t-xl bg-[#F2F0EB]">
           {!imgError ? (
             <img
               src={product.image}
@@ -58,18 +60,23 @@ export function ProductCard({
 
           <button
             type="button"
-            aria-label={isLiked ? `Unlike ${product.name}` : `Like ${product.name}`}
+            aria-label={
+              isWishlisted
+                ? `Remove ${product.name} from wishlist`
+                : `Add ${product.name} to wishlist`
+            }
+            aria-pressed={isWishlisted}
             onClick={(e) => {
               e.stopPropagation();
-              void onInteract(product, 'like', source);
+              onToggleWishlist(product, source);
             }}
-            className={`absolute right-3 top-3 flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#9A3412] ${
-              isLiked
-                ? 'border-[#9A3412] bg-[#9A3412] text-white'
-                : 'border-[#E6E2DA] bg-white/95 text-[#141413] hover:bg-white'
+            className={`absolute right-3 top-3 flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] ${
+              isWishlisted
+                ? 'border-[#9A3412] bg-[#9A3412] text-white hover:bg-[#7C2D12]'
+                : 'border-[#E6E2DA] bg-white/95 text-[#141413] hover:border-[#9A3412] hover:text-[#9A3412]'
             }`}
           >
-            <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
+            <Heart className={`h-4 w-4 ${isWishlisted ? 'fill-current' : ''}`} />
           </button>
         </div>
 
