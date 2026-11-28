@@ -1,0 +1,102 @@
+{
+  "interactions": [
+    {
+      "id": "seed-01",
+      "userId": "alex_chen",
+      "productId": "prod-audio-01",
+      "interactionType": "purchase",
+      "source": "catalog",
+      "timestamp": "2026-11-20T09:15:00.000Z"
+    },
+    {
+      "id": "seed-02",
+      "userId": "alex_chen",
+      "productId": "prod-work-01",
+      "interactionType": "like",
+      "source": "catalog",
+      "timestamp": "2026-11-21T14:22:00.000Z"
+    },
+    {
+      "id": "seed-03",
+      "userId": "alex_chen",
+      "productId": "prod-work-02",
+      "interactionType": "add_to_cart",
+      "source": "recommended",
+      "timestamp": "2026-11-22T11:05:00.000Z"
+    },
+    {
+      "id": "seed-04",
+      "userId": "alex_chen",
+      "productId": "prod-work-03",
+      "interactionType": "view",
+      "source": "recommended",
+      "timestamp": "2026-11-24T16:40:00.000Z"
+    },
+    {
+      "id": "seed-05",
+      "userId": "maya_patel",
+      "productId": "prod-home-02",
+      "interactionType": "purchase",
+      "source": "catalog",
+      "timestamp": "2026-11-19T08:30:00.000Z"
+    },
+    {
+      "id": "seed-06",
+      "userId": "maya_patel",
+      "productId": "prod-home-01",
+      "interactionType": "like",
+      "source": "recommended",
+      "timestamp": "2026-11-21T19:10:00.000Z"
+    },
+    {
+      "id": "seed-07",
+      "userId": "maya_patel",
+      "productId": "prod-audio-03",
+      "interactionType": "add_to_cart",
+      "source": "similar",
+      "timestamp": "2026-11-23T12:45:00.000Z"
+    },
+    {
+      "id": "seed-08",
+      "userId": "maya_patel",
+      "productId": "prod-home-03",
+      "interactionType": "click",
+      "source": "feed",
+      "timestamp": "2026-11-25T10:12:00.000Z"
+    },
+    {
+      "id": "seed-09",
+      "userId": "jordan_lee",
+      "productId": "prod-carry-01",
+      "interactionType": "purchase",
+      "source": "catalog",
+      "timestamp": "2026-11-18T17:20:00.000Z"
+    },
+    {
+      "id": "seed-10",
+      "userId": "jordan_lee",
+      "productId": "prod-carry-03",
+      "interactionType": "purchase",
+      "source": "recommended",
+      "timestamp": "2026-11-20T13:05:00.000Z"
+    },
+    {
+      "id": "seed-11",
+      "userId": "jordan_lee",
+      "productId": "prod-audio-01",
+      "interactionType": "like",
+      "source": "catalog",
+      "timestamp": "2026-11-23T09:50:00.000Z"
+    },
+    {
+      "id": "seed-12",
+      "userId": "jordan_lee",
+      "productId": "prod-carry-02",
+      "interactionType": "click",
+      "source": "recommended",
+      "timestamp": "2026-11-25T15:30:00.000Z"
+    }
+  ],
+  "recommendationRequests": 20,
+  "recommendationImpressions": 92
+}

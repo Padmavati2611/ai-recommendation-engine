@@ -1,0 +1,75 @@
+import { ShoppingBag } from 'lucide-react';
+
+interface NavbarProps {
+  activeView: 'storefront' | 'analytics';
+  onNavigate: (view: 'storefront' | 'analytics', anchorId?: string) => void;
+  cartCount: number;
+  onOpenCart: () => void;
+}
+
+export function Navbar({ activeView, onNavigate, cartCount, onOpenCart }: NavbarProps) {
+  return (
+    <header className="sticky top-0 z-40 border-b border-[#E6E2DA] bg-[#FAF9F6]/95 backdrop-blur-sm">
+      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-6 py-4">
+        <a
+          href="#top"
+          onClick={(e) => {
+            e.preventDefault();
+            onNavigate('storefront', 'top');
+          }}
+          className="font-display text-xl font-semibold tracking-tight text-[#141413] whitespace-nowrap shrink-0"
+        >
+          Atelier Curated
+        </a>
+
+        <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#57534E]">
+          <button
+            type="button"
+            onClick={() => onNavigate('storefront', 'for-you')}
+            className={`cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 hover:text-[#141413] ${
+              activeView === 'storefront' ? 'text-[#141413]' : ''
+            }`}
+          >
+            For You
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('storefront', 'catalog')}
+            className="cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 hover:text-[#141413]"
+          >
+            Catalog
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('storefront', 'feed')}
+            className="cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 hover:text-[#141413]"
+          >
+            Feed
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('analytics')}
+            className={`cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 hover:text-[#141413] ${
+              activeView === 'analytics'
+                ? 'text-[#9A3412] underline decoration-[#9A3412] underline-offset-4'
+                : ''
+            }`}
+          >
+            Analytics
+          </button>
+        </nav>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenCart}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#141413] px-4 py-2 text-sm font-medium text-[#FAF9F6] transition-colors duration-150 hover:bg-[#2C2C2A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] whitespace-nowrap shrink-0"
+          >
+            <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+            <span className="tabular-nums">Cart ({cartCount})</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

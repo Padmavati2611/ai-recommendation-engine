@@ -1,0 +1,338 @@
+import { Interaction, Product, UserPersona } from './types.ts';
+
+/**
+ * 10-dimensional normalized semantic feature space:
+ * [0] Acoustic / Sound fidelity
+ * [1] Desk / Productivity ergonomics
+ * [2] Lighting / Ambient warmth
+ * [3] Home / Culinary craft
+ * [4] Travel / Portability
+ * [5] Wireless / Connectivity
+ * [6] Anodized Aluminum / Metal finish
+ * [7] Natural Walnut / Ceramic / Organic finish
+ * [8] Minimalist Precision Design
+ * [9] Premium Tier (> ₹12,500)
+ */
+export const PRODUCTS: Product[] = [
+  {
+    id: 'prod-audio-01',
+    name: 'Studio Wireless Headphones',
+    category: 'Audio',
+    price: 27999,
+    rating: 4.9,
+    reviewCount: 284,
+    description:
+      'Closed-back planar magnetic wireless headphones machined from bead-blasted aluminum and supple lambskin cushions with adaptive noise isolation and 45-hour battery life.',
+    specs: ['40mm Planar Drivers', 'USB-C Lossless Audio', '45h Battery Life', 'Bluetooth 5.3'],
+    tags: ['audio', 'wireless', 'studio', 'noise-cancelling', 'aluminum', 'hi-fi', 'travel'],
+    image: '/src/assets/images/prod_studio_headphones_1795793525333.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.94,
+    semanticVector: [0.98, 0.35, 0.05, 0.0, 0.65, 0.95, 0.85, 0.1, 0.9, 0.92],
+  },
+  {
+    id: 'prod-audio-02',
+    name: 'Portable Acoustic Speaker',
+    category: 'Audio',
+    price: 15999,
+    rating: 4.7,
+    reviewCount: 162,
+    description:
+      'Omnidirectional 360-degree wireless acoustic speaker wrapped in acoustic charcoal textile with a solid brushed aluminum top dial and multipoint pairing.',
+    specs: ['360° Waveguide', '24h Playback', 'IPX5 Weather Resistant', 'USB-C Fast Charge'],
+    tags: ['audio', 'speaker', 'wireless', 'portable', 'aluminum', 'bluetooth', 'home'],
+    image: '/src/assets/images/prod_bluetooth_speaker_1795793544541.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.82,
+    semanticVector: [0.94, 0.2, 0.15, 0.3, 0.75, 0.92, 0.78, 0.15, 0.88, 0.65],
+  },
+  {
+    id: 'prod-audio-03',
+    name: 'Walnut Belt-Drive Turntable',
+    category: 'Audio',
+    price: 37999,
+    rating: 4.9,
+    reviewCount: 118,
+    description:
+      'Precision belt-drive analog record player crafted in solid American walnut and matte black anodized steel with an integrated audiophile phono preamp.',
+    specs: ['Solid Walnut Plinth', 'Carbon Tonearm', '33/45 RPM Optical Speed', 'Built-in Preamp'],
+    tags: ['audio', 'vinyl', 'turntable', 'walnut', 'analog', 'hi-fi', 'home'],
+    image: '/src/assets/images/prod_analog_turntable_1795793545737.jpg',
+    stockStatus: 'Limited Run',
+    popularityScore: 0.79,
+    semanticVector: [0.97, 0.05, 0.25, 0.45, 0.0, 0.15, 0.4, 0.95, 0.92, 0.98],
+  },
+  {
+    id: 'prod-work-01',
+    name: 'Aluminum Tactile Keyboard',
+    category: 'Workspace',
+    price: 18499,
+    rating: 4.8,
+    reviewCount: 341,
+    description:
+      'CNC-machined 65% wireless mechanical keyboard featuring gasket-mounted tactile switches, double-shot PBT ivory and charcoal keycaps, and coiled aviator cable.',
+    specs: ['CNC 6063 Aluminum', 'Hot-Swappable PCB', 'Tri-Mode Wireless', 'PBT Keycaps'],
+    tags: ['workspace', 'keyboard', 'mechanical', 'wireless', 'aluminum', 'desk', 'ergonomic'],
+    image: '/src/assets/images/prod_mechanical_keyboard_1795793525116.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.96,
+    semanticVector: [0.2, 0.98, 0.1, 0.0, 0.2, 0.88, 0.96, 0.1, 0.95, 0.78],
+  },
+  {
+    id: 'prod-work-02',
+    name: 'Precision Ergonomic Mouse',
+    category: 'Workspace',
+    price: 9999,
+    rating: 4.7,
+    reviewCount: 205,
+    description:
+      'Sculpted wireless desktop mouse engineered for all-day wrist comfort with a weighted electromagnetic aluminum scroll wheel and 8000 DPI glass-tracking sensor.',
+    specs: ['8000 DPI Optical Sensor', 'Mag-Scroll Wheel', '70-Day Battery', 'Multi-Host Switch'],
+    tags: ['workspace', 'mouse', 'ergonomic', 'wireless', 'desk', 'productivity'],
+    image: '/src/assets/images/prod_ergonomic_mouse_1795793545857.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.86,
+    semanticVector: [0.05, 0.96, 0.05, 0.0, 0.35, 0.9, 0.65, 0.05, 0.9, 0.35],
+  },
+  {
+    id: 'prod-work-03',
+    name: 'Halo Monitor Light Bar',
+    category: 'Workspace',
+    price: 12499,
+    rating: 4.8,
+    reviewCount: 179,
+    description:
+      'Asymmetric optical LED monitor lamp that illuminates your desk without screen glare, paired with a machined wireless rotary dimmer puck.',
+    specs: ['CRI 95+ Full Spectrum', 'Wireless Rotary Puck', '2700K–6500K Stepless', 'Zero Screen Glare'],
+    tags: ['workspace', 'lighting', 'monitor', 'desk', 'aluminum', 'minimalist'],
+    image: '/src/assets/images/prod_monitor_bar_1795793545599.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.84,
+    semanticVector: [0.0, 0.92, 0.94, 0.15, 0.05, 0.65, 0.88, 0.05, 0.94, 0.45],
+  },
+  {
+    id: 'prod-home-01',
+    name: 'Brushed Brass Task Lamp',
+    category: 'Home & Living',
+    price: 22499,
+    rating: 4.9,
+    reviewCount: 144,
+    description:
+      'Architectural counterbalanced desk and reading lamp forged from solid brushed brass with a spun matte obsidian dome shade and warm tactile toggle switch.',
+    specs: ['Solid Brushed Brass', 'Warm 2700K Dimming', 'Articulated Arc Arm', 'Braided Linen Cord'],
+    tags: ['home', 'lighting', 'lamp', 'brass', 'desk', 'architectural', 'minimalist'],
+    image: '/src/assets/images/prod_brass_lamp_1795793525408.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.88,
+    semanticVector: [0.0, 0.55, 0.98, 0.6, 0.0, 0.0, 0.72, 0.45, 0.96, 0.85],
+  },
+  {
+    id: 'prod-home-02',
+    name: 'Slate Ceramic Pour-Over Kettle',
+    category: 'Home & Living',
+    price: 11499,
+    rating: 4.8,
+    reviewCount: 229,
+    description:
+      'Precision gooseneck pour-over kettle finished in matte slate ceramic glaze with a hand-turned American walnut handle and balanced slow-pour spout.',
+    specs: ['900ml Capacity', 'Hand-Turned Walnut', 'Precision Gooseneck', 'Thermal Base'],
+    tags: ['home', 'kitchen', 'coffee', 'ceramic', 'walnut', 'minimalist', 'craft'],
+    image: '/src/assets/images/prod_ceramic_kettle_1795793526097.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.91,
+    semanticVector: [0.0, 0.1, 0.25, 0.98, 0.1, 0.0, 0.15, 0.97, 0.92, 0.4],
+  },
+  {
+    id: 'prod-home-03',
+    name: 'Architectural HEPA Purifier',
+    category: 'Home & Living',
+    price: 20999,
+    rating: 4.6,
+    reviewCount: 98,
+    description:
+      'Whisper-quiet 22dB desktop and studio air purifier featuring medical-grade H13 HEPA filtration, perforated warm-stone housing, and ambient air quality sensor.',
+    specs: ['True H13 HEPA', '22dB Night Mode', '360° Air Intake', 'Auto Particle Sensor'],
+    tags: ['home', 'air', 'wellness', 'minimalist', 'quiet', 'studio'],
+    image: '/src/assets/images/prod_air_purifier_1795793586657.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.74,
+    semanticVector: [0.15, 0.45, 0.3, 0.88, 0.0, 0.4, 0.45, 0.5, 0.9, 0.8],
+  },
+  {
+    id: 'prod-carry-01',
+    name: 'Weatherproof Tech Backpack',
+    category: 'Carry & Travel',
+    price: 19499,
+    rating: 4.8,
+    reviewCount: 263,
+    description:
+      'Structured 22L daily commuter backpack constructed from waterproof ballistic Cordura, suspended 16-inch laptop sleeve, and anodized quick-release hardware.',
+    specs: ['22L Capacity', '16" Suspended Sleeve', 'YKK AquaGuard Zippers', 'Luggage Pass-Through'],
+    tags: ['travel', 'backpack', 'commuter', 'weatherproof', 'workspace', 'carry'],
+    image: '/src/assets/images/prod_tech_backpack_1795793526816.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.92,
+    semanticVector: [0.0, 0.6, 0.0, 0.0, 0.98, 0.2, 0.5, 0.05, 0.88, 0.82],
+  },
+  {
+    id: 'prod-carry-02',
+    name: 'Titanium Field Watch',
+    category: 'Carry & Travel',
+    price: 32999,
+    rating: 4.9,
+    reviewCount: 134,
+    description:
+      'Grade 5 brushed titanium automatic wristwatch with sapphire crystal, high-legibility charcoal dial, and breathable woven olive nylon field strap.',
+    specs: ['Grade 5 Titanium', 'Sapphire Crystal', '100m Water Resistant', '42h Automatic Movement'],
+    tags: ['travel', 'watch', 'titanium', 'minimalist', 'craft', 'everyday'],
+    image: '/src/assets/images/prod_titanium_watch_1795793586688.jpg',
+    stockStatus: 'Limited Run',
+    popularityScore: 0.85,
+    semanticVector: [0.0, 0.15, 0.1, 0.1, 0.9, 0.0, 0.88, 0.25, 0.96, 0.95],
+  },
+  {
+    id: 'prod-carry-03',
+    name: 'Insulated Travel Tumbler',
+    category: 'Carry & Travel',
+    price: 3999,
+    rating: 4.7,
+    reviewCount: 412,
+    description:
+      'Double-wall vacuum insulated stainless steel travel tumbler finished in tactile slate powder coat with ceramic-lined interior to preserve pure coffee aroma.',
+    specs: ['16oz Ceramic Lined', '12h Hot / 24h Cold', 'Leakproof Sip Lid', 'Cup-Holder Fit'],
+    tags: ['travel', 'coffee', 'flask', 'minimalist', 'commuter', 'ceramic'],
+    image: '/src/assets/images/prod_travel_flask_1795793547352.jpg',
+    stockStatus: 'In Stock',
+    popularityScore: 0.89,
+    semanticVector: [0.0, 0.25, 0.05, 0.72, 0.94, 0.0, 0.55, 0.35, 0.85, 0.1],
+  },
+];
+
+export const USER_PERSONAS: UserPersona[] = [
+  {
+    id: 'alex_chen',
+    name: 'Alex Chen',
+    label: 'Audio & Desk Setup',
+    description: 'Frequently browses studio headphones, tactile keyboards, and acoustic hardware.',
+  },
+  {
+    id: 'maya_patel',
+    name: 'Maya Patel',
+    label: 'Home & Warm Lighting',
+    description: 'Gravitates toward ceramic homeware, brass lighting, and analog vinyl audio.',
+  },
+  {
+    id: 'jordan_lee',
+    name: 'Jordan Lee',
+    label: 'Remote Work & Travel',
+    description: 'Shops for weatherproof carry gear, titanium accessories, and mobile audio.',
+  },
+  {
+    id: 'guest_new_user',
+    name: 'New Guest',
+    label: 'Cold-Start Explorer',
+    description: 'Zero interaction history yet — triggers popular and top-rated fallback recommendations.',
+  },
+];
+
+export const SEED_INTERACTIONS: Interaction[] = [
+  // Alex Chen: strong Workspace + Audio affinity
+  {
+    id: 'seed-01',
+    userId: 'alex_chen',
+    productId: 'prod-audio-01',
+    interactionType: 'purchase',
+    source: 'catalog',
+    timestamp: '2026-11-20T09:15:00.000Z',
+  },
+  {
+    id: 'seed-02',
+    userId: 'alex_chen',
+    productId: 'prod-work-01',
+    interactionType: 'like',
+    source: 'catalog',
+    timestamp: '2026-11-21T14:22:00.000Z',
+  },
+  {
+    id: 'seed-03',
+    userId: 'alex_chen',
+    productId: 'prod-work-02',
+    interactionType: 'add_to_cart',
+    source: 'recommended',
+    timestamp: '2026-11-22T11:05:00.000Z',
+  },
+  {
+    id: 'seed-04',
+    userId: 'alex_chen',
+    productId: 'prod-work-03',
+    interactionType: 'view',
+    source: 'recommended',
+    timestamp: '2026-11-24T16:40:00.000Z',
+  },
+  // Maya Patel: Home & Living + Analog Audio
+  {
+    id: 'seed-05',
+    userId: 'maya_patel',
+    productId: 'prod-home-02',
+    interactionType: 'purchase',
+    source: 'catalog',
+    timestamp: '2026-11-19T08:30:00.000Z',
+  },
+  {
+    id: 'seed-06',
+    userId: 'maya_patel',
+    productId: 'prod-home-01',
+    interactionType: 'like',
+    source: 'recommended',
+    timestamp: '2026-11-21T19:10:00.000Z',
+  },
+  {
+    id: 'seed-07',
+    userId: 'maya_patel',
+    productId: 'prod-audio-03',
+    interactionType: 'add_to_cart',
+    source: 'similar',
+    timestamp: '2026-11-23T12:45:00.000Z',
+  },
+  {
+    id: 'seed-08',
+    userId: 'maya_patel',
+    productId: 'prod-home-03',
+    interactionType: 'click',
+    source: 'feed',
+    timestamp: '2026-11-25T10:12:00.000Z',
+  },
+  // Jordan Lee: Carry & Travel + Wireless Audio + Desk overlap with Alex
+  {
+    id: 'seed-09',
+    userId: 'jordan_lee',
+    productId: 'prod-carry-01',
+    interactionType: 'purchase',
+    source: 'catalog',
+    timestamp: '2026-11-18T17:20:00.000Z',
+  },
+  {
+    id: 'seed-10',
+    userId: 'jordan_lee',
+    productId: 'prod-carry-03',
+    interactionType: 'purchase',
+    source: 'recommended',
+    timestamp: '2026-11-20T13:05:00.000Z',
+  },
+  {
+    id: 'seed-11',
+    userId: 'jordan_lee',
+    productId: 'prod-audio-01',
+    interactionType: 'like',
+    source: 'catalog',
+    timestamp: '2026-11-23T09:50:00.000Z',
+  },
+  {
+    id: 'seed-12',
+    userId: 'jordan_lee',
+    productId: 'prod-carry-02',
+    interactionType: 'click',
+    source: 'recommended',
+    timestamp: '2026-11-25T15:30:00.000Z',
+  },
+];
