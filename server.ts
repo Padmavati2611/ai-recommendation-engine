@@ -7,19 +7,27 @@ import { handleAssistantMessage } from './server/assistant.ts';
 import { recommendationCache } from './server/cache.ts';
 import { HybridRecommender } from './server/recommender.ts';
 import {
+  getAllFeedback,
   getAllInteractions,
   getAllProducts,
   getDatabaseHealth,
+  getFeedbackStats,
   getProductById,
+  getUserFeedback,
   getUserInteractions,
   getUserPersonas,
   incrementRecommendationMetrics,
   initializeStorage,
+  recordFeedback,
   recordInteraction,
+  removeFeedback,
+  resetUserFeedback,
   resetUserInteractions,
+  resolvePublicUserId,
 } from './server/storage.ts';
 import {
   AssistantChatMessage,
+  FeedbackInput,
   InteractionSource,
   InteractionType,
   Product,
@@ -67,9 +75,7 @@ class HttpError extends Error {
 
 function sendInternalError(res: Response, error: unknown, fallback: string): void {
   console.error(fallback, error);
-  res.status(500).json({
-    error: error instanceof Error ? error.message : fallback,
-  });
+  res.status(500).json({ error: fallback });
 }
 
 function respondToError(res: Response, error: unknown, fallback: string): void {
@@ -109,6 +115,18 @@ function parseOptionalNumber(
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
     throw new HttpError(400, `${field} must be a number between ${min} and ${max}.`);
+  }
+  return parsed;
+}
+
+function parsePositiveLimit(raw: unknown, field: string, fallback: number, max: number): number {
+  if (raw == null || raw === '') return fallback;
+  if (typeof raw !== 'string' && typeof raw !== 'number') {
+    throw new HttpError(400, `${field} must be a number.`);
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 1 || parsed > max) {
+    throw new HttpError(400, `${field} must be a whole number between 1 and ${max}.`);
   }
   return parsed;
 }
@@ -223,7 +241,7 @@ function handleHealth(_req: Request, res: Response): void {
       status: 'error',
       service: 'AI Recommendation Engine',
       database: { connected: false },
-      error: error instanceof Error ? error.message : 'Database health check failed',
+      error: 'Database health check failed',
       timestamp: new Date().toISOString(),
     });
   }
@@ -349,7 +367,7 @@ function interestOverlapScore(interests: string[], product: Product): number {
 function handleCreateRecommendations(req: Request, res: Response): void {
   try {
     const source = requireObjectBody(req.body ?? {});
-    const userId = pickString(source, 'user_id', 'userId') || 'guest_new_user';
+    const userId = resolvePublicUserId(pickString(source, 'user_id', 'userId') || 'guest_new_user');
     const rawK = source.k ?? source.limit ?? 6;
     const k = parseOptionalNumber(rawK, 'k', 1, 12) ?? 6;
     const preferences = parseRecommendationPreferences(source);
@@ -375,6 +393,7 @@ function handleCreateRecommendations(req: Request, res: Response): void {
       getAllInteractions(),
       Math.min(50, Math.max(k * 3, 12)),
       preferences.excludeInteracted,
+      getAllFeedback(),
     );
 
     let recommendations = base.recommendations.filter((item) => {
@@ -440,15 +459,100 @@ function handleCreateRecommendations(req: Request, res: Response): void {
   }
 }
 
+function parseFeedbackBody(body: unknown): FeedbackInput {
+  const source = requireObjectBody(body);
+  const userId = pickString(source, 'user_id', 'userId');
+  const productId = pickString(source, 'product_id', 'productId', 'item_id', 'itemId');
+
+  if (!userId) throw new HttpError(400, 'user_id is required.');
+  if (!productId) throw new HttpError(400, 'product_id is required.');
+  if (typeof source.helpful !== 'boolean') {
+    throw new HttpError(400, 'helpful must be a boolean (true for Helpful, false for Not Helpful).');
+  }
+
+  const rating = parseOptionalNumber(source.rating, 'rating', 1, 5);
+  if (rating != null && !Number.isInteger(rating)) {
+    throw new HttpError(400, 'rating must be a whole number between 1 and 5.');
+  }
+
+  let comment: string | null = null;
+  if (source.comment != null) {
+    if (typeof source.comment !== 'string') {
+      throw new HttpError(400, 'comment must be a string.');
+    }
+    comment = source.comment.trim() || null;
+    if (comment && comment.length > 500) {
+      throw new HttpError(400, 'comment must be 500 characters or fewer.');
+    }
+  }
+
+  const requestedSource = pickString(source, 'source') || 'recommended';
+  const feedbackSource = VALID_SOURCES.has(requestedSource as InteractionSource)
+    ? (requestedSource as FeedbackInput['source'])
+    : 'recommended';
+
+  return {
+    userId: resolvePublicUserId(userId.slice(0, 80)),
+    productId,
+    helpful: source.helpful,
+    rating,
+    comment,
+    source: feedbackSource,
+  };
+}
+
+function handlePostFeedback(req: Request, res: Response): void {
+  try {
+    const feedback = recordFeedback(parseFeedbackBody(req.body ?? {}));
+    recommendationCache.clear();
+    res.status(201).json({ status: 'saved', feedback });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'DUPLICATE_FEEDBACK') {
+      res.status(409).json({
+        error: 'Feedback already exists for this recommendation. Duplicate submissions are not allowed.',
+      });
+      return;
+    }
+    respondToError(res, error, 'Failed to save recommendation feedback.');
+  }
+}
+
+function handleGetFeedbackStats(_req: Request, res: Response): void {
+  try {
+    res.json(getFeedbackStats());
+  } catch (error) {
+    respondToError(res, error, 'Failed to load feedback statistics.');
+  }
+}
+
+function handleGetFeedback(req: Request, res: Response): void {
+  try {
+    const userId = resolvePublicUserId(req.params.userId);
+    const feedback = getUserFeedback(userId);
+    res.json({ userId, total: feedback.length, feedback });
+  } catch (error) {
+    respondToError(res, error, 'Failed to retrieve feedback.');
+  }
+}
+
+function handleDeleteFeedback(req: Request, res: Response): void {
+  try {
+    const userId = resolvePublicUserId(req.params.userId);
+    const removed = resetUserFeedback(userId);
+    recommendationCache.clear();
+    res.json({ status: 'reset', userId, removed });
+  } catch (error) {
+    respondToError(res, error, 'Failed to reset feedback.');
+  }
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT ?? 3000);
 
   initializeStorage();
 
-  app.use(express.json());
-
-  // CORS headers for local API consumers
+  // CORS runs before body parsing so even malformed JSON errors are readable cross-origin.
   app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
@@ -459,6 +563,8 @@ async function startServer() {
     }
     next();
   });
+
+  app.use(express.json());
 
   // 1. Health Check (existing /health plus Day 10 /api/health alias)
   app.get('/health', handleHealth);
@@ -526,7 +632,7 @@ async function startServer() {
 
   // 5. Popular Products (Fallback & Trending) — registered BEFORE :user_id route
   app.get('/api/recommendations/popular', (req, res) => {
-    const limit = Math.min(Math.max(Number(req.query.k ?? 6), 1), 12);
+    const limit = parsePositiveLimit(req.query.k, 'k', 6, 12);
     const cacheKey = `popular:${limit}`;
     const cached = recommendationCache.get<ReturnType<HybridRecommender['getPopularRecommendations']>>(cacheKey);
 
@@ -536,7 +642,11 @@ async function startServer() {
     }
 
     const recommender = new HybridRecommender(getAllProducts());
-    const recommendations = recommender.getPopularRecommendations(getAllInteractions(), limit);
+    const recommendations = recommender.getPopularRecommendations(
+      getAllInteractions(),
+      limit,
+      getAllFeedback(),
+    );
     recommendationCache.set(cacheKey, recommendations);
     res.json({ cacheHit: false, recommendations });
   });
@@ -550,7 +660,7 @@ async function startServer() {
       return;
     }
 
-    const limit = Math.min(Math.max(Number(req.query.k ?? 4), 1), 11);
+    const limit = parsePositiveLimit(req.query.k, 'k', 4, 11);
     const cacheKey = `similar:${product_id}:${limit}`;
     const cached = recommendationCache.get<ReturnType<HybridRecommender['getSimilarProducts']>>(cacheKey);
 
@@ -564,6 +674,7 @@ async function startServer() {
       product_id,
       getAllInteractions(),
       limit,
+      getAllFeedback(),
     );
     recommendationCache.set(cacheKey, recommendations);
     res.json({ productId: product_id, cacheHit: false, recommendations });
@@ -574,8 +685,8 @@ async function startServer() {
 
   // 7. Personalized Recommendations for User
   app.get('/api/recommendations/:user_id', (req, res) => {
-    const { user_id } = req.params;
-    const limit = Math.min(Math.max(Number(req.query.k ?? 6), 1), 12);
+    const user_id = resolvePublicUserId(req.params.user_id);
+    const limit = parsePositiveLimit(req.query.k, 'k', 6, 12);
     const cacheKey = `recs:${user_id}:k=${limit}`;
 
     const cached = recommendationCache.get<Omit<RecommendationsResponse, 'cacheHit'>>(cacheKey);
@@ -586,7 +697,13 @@ async function startServer() {
     }
 
     const recommender = new HybridRecommender(getAllProducts());
-    const result = recommender.recommendForUser(user_id, getAllInteractions(), limit, false);
+    const result = recommender.recommendForUser(
+      user_id,
+      getAllInteractions(),
+      limit,
+      false,
+      getAllFeedback(),
+    );
     recommendationCache.set(cacheKey, result);
     incrementRecommendationMetrics(result.recommendations.length);
     res.json({ ...result, cacheHit: false });
@@ -594,7 +711,7 @@ async function startServer() {
 
   // 8. Personalized Feed
   app.get('/api/feed/:user_id', (req, res) => {
-    const { user_id } = req.params;
+    const user_id = resolvePublicUserId(req.params.user_id);
     const cacheKey = `feed:${user_id}`;
     const cached = recommendationCache.get<ReturnType<HybridRecommender['buildFeed']>>(cacheKey);
 
@@ -604,7 +721,7 @@ async function startServer() {
     }
 
     const recommender = new HybridRecommender(getAllProducts());
-    const feed = recommender.buildFeed(user_id, getAllInteractions());
+    const feed = recommender.buildFeed(user_id, getAllInteractions(), getAllFeedback());
     recommendationCache.set(cacheKey, feed);
     res.json({ ...feed, cacheHit: false });
   });
@@ -652,15 +769,16 @@ async function startServer() {
         ? (requestedSource as InteractionSource)
         : 'catalog';
 
+      const publicUserId = resolvePublicUserId(resolvedUserId);
       const created = recordInteraction({
-        userId: resolvedUserId,
+        userId: publicUserId,
         productId: resolvedProductId,
         interactionType: resolvedType,
         source: safeSource,
         rating,
       });
 
-      recommendationCache.invalidateUser(resolvedUserId);
+      recommendationCache.invalidateUser(publicUserId);
 
       res.status(201).json({
         status: 'recorded',
@@ -673,17 +791,24 @@ async function startServer() {
 
   app.delete('/api/interactions/:userId', (req, res) => {
     try {
-      resetUserInteractions(req.params.userId);
-      recommendationCache.invalidateUser(req.params.userId);
-      res.json({ status: 'reset', userId: req.params.userId });
+      const userId = resolvePublicUserId(req.params.userId);
+      resetUserInteractions(userId);
+      recommendationCache.invalidateUser(userId);
+      res.json({ status: 'reset', userId });
     } catch (error) {
       sendInternalError(res, error, 'Failed to reset interactions.');
     }
   });
 
+  // 9b. Recommendation Feedback (Day 12)
+  app.post('/api/recommendations/feedback', handlePostFeedback);
+  app.get('/api/recommendations/feedback/stats', handleGetFeedbackStats);
+  app.get('/api/recommendations/feedback/:userId', handleGetFeedback);
+  app.delete('/api/recommendations/feedback/:userId', handleDeleteFeedback);
+
   // 10. Analytics & Evaluation Metrics
   app.get('/api/analytics', (req, res) => {
-    const k = Math.min(Math.max(Number(req.query.k ?? 4), 1), 10);
+    const k = parsePositiveLimit(req.query.k, 'k', 4, 10);
     const summary = computeAnalyticsSummary(k);
     res.json(summary);
   });
@@ -704,7 +829,8 @@ async function startServer() {
       const user = createUser({ name: String(name), email: String(email) });
       res.status(201).json({ user });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to create user.' });
+      console.error('Failed to create user:', error);
+      res.status(500).json({ error: 'Failed to create user.' });
     }
   });
 
@@ -728,7 +854,8 @@ async function startServer() {
         : interactions;
       res.json({ total: filtered.length, interactions: filtered });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to retrieve interactions.' });
+      console.error('Failed to retrieve interactions:', error);
+      res.status(500).json({ error: 'Failed to retrieve interactions.' });
     }
   });
 
@@ -747,7 +874,9 @@ async function startServer() {
         return;
       }
 
-      const userId = String(body.userId ?? 'guest_new_user').trim().slice(0, 80) || 'guest_new_user';
+      const userId = resolvePublicUserId(
+        String(body.userId ?? 'guest_new_user').trim().slice(0, 80) || 'guest_new_user',
+      );
       const rawHistory: unknown = body.history;
       const history: AssistantChatMessage[] = Array.isArray(rawHistory)
         ? (rawHistory as unknown[])
@@ -813,6 +942,10 @@ async function startServer() {
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/feed/alex_chen">/api/feed/{user_id}</a></code> — Personalized feed (Recommended, Popular, Recently Viewed, Similar)</div>
   <div class="endpoint"><span class="method post">POST</span><code>/api/interactions</code> — Track view, click, like, rating, add_to_cart, or purchase</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/interactions/alex_chen">/api/interactions/{userId}</a></code> — SQLite interaction history for a user</div>
+  <div class="endpoint"><span class="method post">POST</span><code>/api/recommendations/feedback</code> — Save Helpful/Not Helpful feedback. Body: <code>{"user_id":"alex_chen","product_id":"prod-audio-01","helpful":true,"rating":5,"comment":"Great match","source":"recommended"}</code></div>
+  <div class="endpoint"><span class="method get">GET</span><code><a href="/api/recommendations/feedback/stats">/api/recommendations/feedback/stats</a></code> — Real feedback totals, positive %, average rating, and most-liked recommendations</div>
+  <div class="endpoint"><span class="method get">GET</span><code>/api/recommendations/feedback/{userId}</code> — Feedback saved by one user</div>
+  <div class="endpoint"><span class="method delete">DELETE</span><code>/api/recommendations/feedback/{userId}</code> — Reset a user's feedback (test/reset helper)</div>
    <div class="endpoint"><span class="method get">GET</span><code><a href="/api/analytics">/api/analytics</a></code> — CTR, Precision@K, Recall@K, Catalog Coverage, and Category stats</div>
    <div class="endpoint"><span class="method post">POST</span><code>/api/db/users</code> — Create DB user (Day 9 CRUD)</div>
 
@@ -823,6 +956,10 @@ async function startServer() {
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const err = error as { type?: string; message?: string };
+    if (error instanceof HttpError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
     if (err?.type === 'entity.parse.failed') {
       res.status(400).json({ error: 'Invalid JSON request body.' });
       return;

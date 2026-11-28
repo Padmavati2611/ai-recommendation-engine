@@ -36,6 +36,20 @@ CREATE TABLE IF NOT EXISTS interactions (
   FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS recommendation_feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  item_id INTEGER NOT NULL,
+  helpful INTEGER NOT NULL CHECK (helpful IN (0, 1)),
+  rating INTEGER CHECK (rating IS NULL OR (rating BETWEEN 1 AND 5)),
+  comment TEXT,
+  source TEXT DEFAULT 'recommended',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE,
+  UNIQUE (user_id, item_id)
+);
+
 CREATE TABLE IF NOT EXISTS app_metrics (
   key TEXT PRIMARY KEY,
   value INTEGER NOT NULL DEFAULT 0,
@@ -46,3 +60,5 @@ CREATE INDEX IF NOT EXISTS idx_interactions_user_id ON interactions(user_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_item_id ON interactions(item_id);
 CREATE INDEX IF NOT EXISTS idx_items_category ON items(category);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_feedback_user_id ON recommendation_feedback(user_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_item_id ON recommendation_feedback(item_id);

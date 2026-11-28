@@ -1,18 +1,33 @@
 import fs from 'fs';
 import path from 'path';
 import { PRODUCTS, SEED_INTERACTIONS, USER_PERSONAS } from './data.ts';
-import { Interaction, InteractionSource, InteractionType, Product, UserPersona } from './types.ts';
+import {
+  FeedbackInput,
+  FeedbackItem,
+  FeedbackStats,
+  Interaction,
+  InteractionSource,
+  InteractionType,
+  Product,
+  UserPersona,
+} from './types.ts';
 import {
   closeDatabase,
   createInteraction as dbCreateInteraction,
+  createRecommendationFeedback as dbCreateRecommendationFeedback,
   deleteInteractionsByUserId,
+  deleteRecommendationFeedbackByUserAndItem,
+  deleteRecommendationFeedbackByUserId,
   getAllInteractions as dbGetAllInteractions,
   getAllItems as dbGetAllItems,
+  getAllRecommendationFeedback as dbGetAllRecommendationFeedback,
   getDb,
   getDbStats,
   getInteractionsByUserId,
   getItemByLegacyId,
   getItemById,
+  getRecommendationFeedbackByUserAndItem,
+  getRecommendationFeedbackStats as dbGetRecommendationFeedbackStats,
   getUserById,
   getUserByLegacyId,
   initializeDatabase,
@@ -220,10 +235,9 @@ function migrateLegacyStoreJson(): void {
         Math.max(getMetric('recommendationImpressions'), parsed.recommendationImpressions),
       );
     }
+    setMetric(MIGRATION_FLAG_KEY, 1);
   } catch (error) {
     console.error('Legacy store.json migration failed:', error);
-  } finally {
-    setMetric(MIGRATION_FLAG_KEY, 1);
   }
 }
 
@@ -258,6 +272,20 @@ function mapInteractionRow(row: any): Interaction {
     productId: String(row.item_legacy_id ?? row.item_id),
     interactionType: row.interaction_type as InteractionType,
     source: (row.source ?? 'catalog') as InteractionSource,
+    rating: row.rating == null ? null : Number(row.rating),
+    timestamp: toIsoTimestamp(row.created_at),
+  };
+}
+
+function mapFeedbackRow(row: any): FeedbackItem {
+  return {
+    id: String(row.id),
+    userId: String(row.user_legacy_id ?? row.user_id),
+    productId: String(row.item_legacy_id ?? row.item_id),
+    helpful: Number(row.helpful) === 1,
+    rating: row.rating == null ? null : Number(row.rating),
+    comment: row.comment == null ? null : String(row.comment),
+    source: (row.source ?? 'recommended') as FeedbackItem['source'],
     timestamp: toIsoTimestamp(row.created_at),
   };
 }
@@ -312,7 +340,10 @@ export function getAllProducts(): Product[] {
 }
 
 export function getProductById(productId: string): Product | undefined {
-  return getAllProducts().find((product) => product.id === productId);
+  const publicMatch = getAllProducts().find((product) => product.id === productId);
+  if (publicMatch) return publicMatch;
+  const numericMatch = resolveItemRecord(productId);
+  return numericMatch ? buildProductFromItemRow(numericMatch) : undefined;
 }
 
 export function getUserPersonas(): UserPersona[] {
@@ -327,10 +358,22 @@ export function getAllInteractions(): Interaction[] {
     .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 }
 
+function resolveUserRecord(userId: string) {
+  return getUserByLegacyId(userId) ?? (/^\d+$/.test(userId) ? getUserById(Number(userId)) : null);
+}
+
+function resolveItemRecord(productId: string) {
+  return getItemByLegacyId(productId) ?? (/^\d+$/.test(productId) ? getItemById(Number(productId)) : null);
+}
+
+export function resolvePublicUserId(userId: string): string {
+  ensureInitialized();
+  return String(resolveUserRecord(userId)?.legacy_id ?? userId);
+}
+
 export function getUserInteractions(userId: string): Interaction[] {
   ensureInitialized();
-  const user =
-    getUserByLegacyId(userId) ?? (/^\d+$/.test(userId) ? getUserById(Number(userId)) : null);
+  const user = resolveUserRecord(userId);
   if (!user) return [];
   const rows = getInteractionsByUserId(user.id) as any[];
   return rows
@@ -348,16 +391,13 @@ export function recordInteraction(input: {
   ensureInitialized();
 
   const user =
-    getUserByLegacyId(input.userId) ??
-    (/^\d+$/.test(input.userId) ? getUserById(Number(input.userId)) : null) ??
+    resolveUserRecord(input.userId) ??
     upsertUser({
       name: String(input.userId),
       email: `${String(input.userId).toLowerCase().replace(/[^a-z0-9]+/g, '_')}@local.atelier`,
       legacyId: String(input.userId),
     } as any);
-  const item =
-    getItemByLegacyId(input.productId) ??
-    (/^\d+$/.test(input.productId) ? getItemById(Number(input.productId)) : null);
+  const item = resolveItemRecord(input.productId);
   if (!item) {
     throw new Error(`Product '${input.productId}' not found in database.`);
   }
@@ -372,6 +412,91 @@ export function recordInteraction(input: {
   } as any);
 
   return mapInteractionRow(created);
+}
+
+export function recordFeedback(input: FeedbackInput): FeedbackItem {
+  ensureInitialized();
+
+  const user =
+    resolveUserRecord(input.userId) ??
+    upsertUser({
+      name: String(input.userId),
+      email: `${String(input.userId).toLowerCase().replace(/[^a-z0-9]+/g, '_')}@local.atelier`,
+      legacyId: String(input.userId),
+    } as any);
+  const item = resolveItemRecord(input.productId);
+  if (!item) {
+    throw new Error(`Product '${input.productId}' not found in database.`);
+  }
+
+  if (getRecommendationFeedbackByUserAndItem(user.id, item.id)) {
+    throw new Error('DUPLICATE_FEEDBACK');
+  }
+
+  const created = dbCreateRecommendationFeedback({
+    userId: user.id,
+    itemId: item.id,
+    helpful: input.helpful,
+    rating: input.rating ?? null,
+    comment: input.comment ?? null,
+    source: input.source ?? 'recommended',
+    createdAt: new Date().toISOString(),
+  } as any);
+
+  return mapFeedbackRow(created);
+}
+
+export function getAllFeedback(): FeedbackItem[] {
+  ensureInitialized();
+  return (dbGetAllRecommendationFeedback() as any[]).map(mapFeedbackRow);
+}
+
+export function getUserFeedback(userId: string): FeedbackItem[] {
+  const publicId = resolvePublicUserId(userId);
+  return getAllFeedback().filter((item) => item.userId === publicId);
+}
+
+export function resetUserFeedback(userId: string): number {
+  ensureInitialized();
+  const user = resolveUserRecord(userId);
+  if (!user) return 0;
+  return Number(deleteRecommendationFeedbackByUserId(user.id));
+}
+
+export function removeFeedback(userId: string, productId: string): boolean {
+  ensureInitialized();
+  const user = resolveUserRecord(userId);
+  const item = resolveItemRecord(productId);
+  if (!user || !item) return false;
+  return Number(deleteRecommendationFeedbackByUserAndItem(user.id, item.id)) > 0;
+}
+
+export function getFeedbackStats(): FeedbackStats {
+  ensureInitialized();
+  const rows = dbGetRecommendationFeedbackStats() as any[];
+  const total = rows.reduce((sum, row) => sum + Number(row.total), 0);
+  const helpful = rows.reduce((sum, row) => sum + Number(row.helpful), 0);
+  const rated = rows.filter((row) => row.average_rating != null);
+  const ratingTotal = rated.reduce((sum, row) => sum + Number(row.average_rating) * Number(row.total), 0);
+  const ratingCount = rated.reduce((sum, row) => sum + Number(row.total), 0);
+
+  return {
+    total,
+    helpful,
+    notHelpful: total - helpful,
+    positivePercent: total > 0 ? Number(((helpful / total) * 100).toFixed(1)) : 0,
+    averageRating: ratingCount > 0 ? Number((ratingTotal / ratingCount).toFixed(2)) : null,
+    products: rows.map((row) => ({
+      productId: String(row.item_legacy_id ?? row.item_id),
+      productName: String(row.item_name),
+      category: String(row.item_category) as Product['category'],
+      total: Number(row.total),
+      helpful: Number(row.helpful),
+      notHelpful: Number(row.not_helpful),
+      averageRating: row.average_rating == null ? null : Number(Number(row.average_rating).toFixed(2)),
+      positivePercent: Number(((Number(row.helpful) / Number(row.total)) * 100).toFixed(1)),
+    })),
+  };
 }
 
 export function incrementRecommendationMetrics(impressionCount: number): void {

@@ -39,12 +39,16 @@ class RecommendationCache {
 
   invalidateUser(userId: string): void {
     for (const key of this.store.keys()) {
-      if (key.startsWith(`recs:${userId}:`) || key.startsWith(`feed:${userId}`)) {
+      if (
+        key.startsWith(`recs:${userId}:`) ||
+        key === `feed:${userId}` ||
+        key.startsWith(`feed:${userId}:`)
+      ) {
         this.store.delete(key);
       }
     }
     for (const key of this.store.keys()) {
-      if (key.startsWith('popular:')) this.store.delete(key);
+      if (key.startsWith('popular:') || key.startsWith('similar:')) this.store.delete(key);
     }
   }
 

@@ -167,14 +167,19 @@ export function updateItem(id, updates) {
   const existing = getItemById(id);
   if (!existing) return null;
 
+  const has = (key) => Object.prototype.hasOwnProperty.call(updates, key);
   const next = {
-    name: updates.name ?? existing.name,
-    category: updates.category ?? existing.category,
-    description: updates.description ?? existing.description,
-    price: updates.price ?? existing.price,
-    rating: updates.rating ?? existing.rating,
-    image: updates.image ?? existing.image,
-    stockStatus: updates.stockStatus ?? updates.stock_status ?? existing.stock_status,
+    name: has('name') ? updates.name : existing.name,
+    category: has('category') ? updates.category : existing.category,
+    description: has('description') ? updates.description : existing.description,
+    price: has('price') ? updates.price : existing.price,
+    rating: has('rating') ? updates.rating : existing.rating,
+    image: has('image') ? updates.image : existing.image,
+    stockStatus: has('stockStatus')
+      ? updates.stockStatus
+      : has('stock_status')
+        ? updates.stock_status
+        : existing.stock_status,
   };
 
   database
@@ -286,6 +291,125 @@ export function getInteractionsByUserId(userId) {
 
 export function deleteInteractionsByUserId(userId) {
   const result = getDb().prepare('DELETE FROM interactions WHERE user_id = ?').run(Number(userId));
+  return result.changes;
+}
+
+export function createRecommendationFeedback({
+  userId,
+  itemId,
+  helpful,
+  rating = null,
+  comment = null,
+  source = 'recommended',
+  createdAt = null,
+} = {}) {
+  const database = getDb();
+  if (!userId || !itemId || helpful == null) {
+    throw new Error('userId, itemId, and helpful are required');
+  }
+
+  const ratingVal = rating == null || rating === '' ? null : Number(rating);
+  const commentVal = comment == null || comment === '' ? null : String(comment).trim() || null;
+  const sourceVal = source == null || source === '' ? 'recommended' : String(source).trim();
+  const createdAtVal = createdAt == null || createdAt === '' ? null : String(createdAt);
+
+  const result = database
+    .prepare(
+      `
+    INSERT INTO recommendation_feedback (user_id, item_id, helpful, rating, comment, source, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+  `,
+    )
+    .run(
+      Number(userId),
+      Number(itemId),
+      helpful ? 1 : 0,
+      ratingVal,
+      commentVal,
+      sourceVal,
+      createdAtVal,
+    );
+
+  return getRecommendationFeedbackById(Number(result.lastInsertRowid));
+}
+
+export function getRecommendationFeedbackById(id) {
+  return (
+    getDb()
+      .prepare(
+        `
+    SELECT f.*, u.name AS user_name, u.legacy_id AS user_legacy_id,
+           it.name AS item_name, it.category AS item_category, it.legacy_id AS item_legacy_id
+    FROM recommendation_feedback f
+    JOIN users u ON u.id = f.user_id
+    JOIN items it ON it.id = f.item_id
+    WHERE f.id = ?
+  `,
+      )
+      .get(id) ?? null
+  );
+}
+
+export function getRecommendationFeedbackByUserAndItem(userId, itemId) {
+  return (
+    getDb()
+      .prepare(
+        `
+    SELECT f.*, u.legacy_id AS user_legacy_id, it.legacy_id AS item_legacy_id
+    FROM recommendation_feedback f
+    JOIN users u ON u.id = f.user_id
+    JOIN items it ON it.id = f.item_id
+    WHERE f.user_id = ? AND f.item_id = ?
+  `,
+      )
+      .get(Number(userId), Number(itemId)) ?? null
+  );
+}
+
+export function getAllRecommendationFeedback() {
+  return getDb()
+    .prepare(
+      `
+    SELECT f.*, u.legacy_id AS user_legacy_id, it.legacy_id AS item_legacy_id
+    FROM recommendation_feedback f
+    JOIN users u ON u.id = f.user_id
+    JOIN items it ON it.id = f.item_id
+    ORDER BY datetime(f.created_at) DESC, f.id DESC
+  `,
+    )
+    .all();
+}
+
+export function getRecommendationFeedbackStats() {
+  return getDb()
+    .prepare(
+      `
+    SELECT it.legacy_id AS item_legacy_id, it.id AS item_id, it.name AS item_name,
+           it.category AS item_category,
+           COUNT(*) AS total,
+           SUM(CASE WHEN f.helpful = 1 THEN 1 ELSE 0 END) AS helpful,
+           SUM(CASE WHEN f.helpful = 0 THEN 1 ELSE 0 END) AS not_helpful,
+           AVG(CASE WHEN f.rating IS NOT NULL THEN f.rating END) AS average_rating
+    FROM recommendation_feedback f
+    JOIN items it ON it.id = f.item_id
+    GROUP BY it.id
+    ORDER BY helpful DESC, total DESC, it.name ASC
+  `,
+    )
+    .all();
+}
+
+export function deleteRecommendationFeedbackByUserAndItem(userId, itemId) {
+  const result = getDb()
+    .prepare('DELETE FROM recommendation_feedback WHERE user_id = ? AND item_id = ?')
+    .run(Number(userId), Number(itemId));
+  return result.changes;
+}
+
+export function deleteRecommendationFeedbackByUserId(userId) {
+  const result = getDb()
+    .prepare('DELETE FROM recommendation_feedback WHERE user_id = ?')
+    .run(Number(userId));
   return result.changes;
 }
 
