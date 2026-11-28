@@ -9,10 +9,12 @@ import { HybridRecommender } from './server/recommender.ts';
 import {
   getAllInteractions,
   getAllProducts,
+  getDatabaseHealth,
   getProductById,
   getUserInteractions,
   getUserPersonas,
   incrementRecommendationMetrics,
+  initializeStorage,
   recordInteraction,
   resetUserInteractions,
 } from './server/storage.ts';
@@ -22,6 +24,16 @@ import {
   InteractionType,
   RecommendationsResponse,
 } from './server/types.ts';
+import {
+  createItem,
+  createUser,
+  deleteItem,
+  getAllItems,
+  getAllInteractions as getDbInteractions,
+  getItemById as getDbItemById,
+  getUserByEmail,
+  updateItem,
+} from './backend/database.js';
 
 dotenv.config({ path: '.env.local' });
 dotenv.config();
@@ -46,6 +58,8 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT ?? 3000);
 
+  initializeStorage();
+
   app.use(express.json());
 
   // CORS headers for local API consumers
@@ -62,12 +76,24 @@ async function startServer() {
 
   // 1. Health Check
   app.get('/health', (_req, res) => {
-    res.json({
-      status: 'ok',
-      service: 'AI Recommendation Engine',
-      cache: recommendationCache.stats(),
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      const db = getDatabaseHealth();
+      res.json({
+        status: 'ok',
+        service: 'AI Recommendation Engine',
+        database: { connected: true, ...db },
+        cache: recommendationCache.stats(),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      res.status(500).json({
+        status: 'error',
+        service: 'AI Recommendation Engine',
+        database: { connected: false },
+        error: error instanceof Error ? error.message : 'Database health check failed',
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   // 2. Users / Personas
@@ -277,7 +303,117 @@ async function startServer() {
     res.json(summary);
   });
 
-  // 11. AI Shopping Assistant conversations
+  // 11. Database CRUD APIs (Day 9)
+  app.post('/api/db/users', (req, res) => {
+    try {
+      const { name, email } = req.body ?? {};
+      if (!name || !email) {
+        res.status(400).json({ error: 'name and email are required.' });
+        return;
+      }
+      const existing = getUserByEmail(String(email));
+      if (existing) {
+        res.status(409).json({ error: 'A user with this email already exists.', user: existing });
+        return;
+      }
+      const user = createUser({ name: String(name), email: String(email) });
+      res.status(201).json({ user });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to create user.' });
+    }
+  });
+
+  app.get('/api/db/items', (_req, res) => {
+    try {
+      const items = getAllItems();
+      res.json({ total: items.length, items });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to retrieve items.' });
+    }
+  });
+
+  app.post('/api/db/items', (req, res) => {
+    try {
+      const { name, category, description, price, rating, image, stockStatus } = req.body ?? {};
+      if (!name || !category) {
+        res.status(400).json({ error: 'name and category are required.' });
+        return;
+      }
+      const item = createItem({
+        name: String(name),
+        category: String(category),
+        description: description == null ? '' : String(description),
+        price: price == null ? null : Number(price),
+        rating: rating == null ? null : Number(rating),
+        image: image == null ? null : String(image),
+        stockStatus: stockStatus == null ? null : String(stockStatus),
+      } as any);
+      res.status(201).json({ item });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to create item.' });
+    }
+  });
+
+  app.put('/api/db/items/:id', (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'A valid numeric item id is required.' });
+        return;
+      }
+      const existing = getDbItemById(id);
+      if (!existing) {
+        res.status(404).json({ error: `Item ${id} not found.` });
+        return;
+      }
+      const { name, category, description, price, rating, image, stockStatus } = req.body ?? {};
+      const updated = updateItem(id, {
+        name,
+        category,
+        description,
+        price,
+        rating,
+        image,
+        stockStatus,
+      });
+      res.json({ item: updated });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to update item.' });
+    }
+  });
+
+  app.delete('/api/db/items/:id', (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'A valid numeric item id is required.' });
+        return;
+      }
+      const deleted = deleteItem(id);
+      if (!deleted) {
+        res.status(404).json({ error: `Item ${id} not found.` });
+        return;
+      }
+      res.json({ status: 'deleted', id });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to delete item.' });
+    }
+  });
+
+  app.get('/api/db/interactions', (req, res) => {
+    try {
+      const userIdRaw = req.query.user_id;
+      const interactions = getDbInteractions();
+      const filtered = userIdRaw
+        ? interactions.filter((row: any) => String(row.user_id) === String(userIdRaw) || String(row.user_legacy_id ?? '') === String(userIdRaw))
+        : interactions;
+      res.json({ total: filtered.length, interactions: filtered });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to retrieve interactions.' });
+    }
+  });
+
+  // 12. AI Shopping Assistant conversations
   app.post('/api/assistant', async (req, res) => {
     try {
       const body = req.body ?? {};
@@ -351,7 +487,13 @@ async function startServer() {
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/feed/alex_chen">/api/feed/{user_id}</a></code> — Personalized feed (Recommended, Popular, Recently Viewed, Similar)</div>
   <div class="endpoint"><span class="method post">POST</span><code>/api/interactions</code> — Track view, click, like, add_to_cart, or purchase</div>
    <div class="endpoint"><span class="method get">GET</span><code><a href="/api/analytics">/api/analytics</a></code> — CTR, Precision@K, Recall@K, Catalog Coverage, and Category stats</div>
-   <div class="endpoint"><span class="method post">POST</span><code>/api/assistant</code> — AI Shopping Assistant chat; secure server-side Gemini with catalog-engine fallback. Body: <code>{"message":"...","userId":"alex_chen","history":[]}</code></div>
+   <div class="endpoint"><span class="method post">POST</span><code>/api/db/users</code> — Create DB user (Day 9 CRUD)</div>
+
+  <div class="endpoint"><span class="method get">GET</span><code>/api/db/items</code> — Read DB items</div>
+
+  <div class="endpoint"><span class="method post">POST</span><code>/api/db/items</code> — Create DB item</div>
+
+  <div class="endpoint"><span class="method post">POST</span><code>/api/assistant</code> — AI Shopping Assistant chat; secure server-side Gemini with catalog-engine fallback. Body: <code>{"message":"...","userId":"alex_chen","history":[]}</code></div>
 </body>
 </html>`);
   });

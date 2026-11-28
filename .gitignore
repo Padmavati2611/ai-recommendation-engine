@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+data/recommendations.db
+data/recommendations.db-shm
+data/recommendations.db-wal
+backend/__pycache__/
+*.pyc
+data/dev_pid.txt
