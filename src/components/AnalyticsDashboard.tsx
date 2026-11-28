@@ -1,18 +1,27 @@
-import { RefreshCw } from 'lucide-react';
-import { AnalyticsSummary } from '../types.ts';
+import { AlertCircle, RefreshCw } from 'lucide-react';
+import { FeedbackDashboard } from './FeedbackDashboard.tsx';
+import { AnalyticsSummary, FeedbackStats } from '../types.ts';
 
 interface AnalyticsDashboardProps {
   analytics: AnalyticsSummary | null;
   loading: boolean;
   error: string | null;
+  feedbackStats: FeedbackStats | null;
+  feedbackLoading: boolean;
+  feedbackError: string | null;
   onRefresh: () => void;
+  onRefreshFeedback: () => void;
 }
 
 export function AnalyticsDashboard({
   analytics,
   loading,
   error,
+  feedbackStats,
+  feedbackLoading,
+  feedbackError,
   onRefresh,
+  onRefreshFeedback,
 }: AnalyticsDashboardProps) {
   if (loading && !analytics) {
     return (
@@ -29,8 +38,18 @@ export function AnalyticsDashboard({
   if (error) {
     return (
       <section className="mx-auto max-w-7xl px-6 py-10">
-        <div className="rounded-xl border border-[#DC2626]/30 bg-white p-6 text-sm text-[#991B1B]">
-          Failed to load analytics: {error}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DC2626]/30 bg-white p-6 text-sm text-[#991B1B]">
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="h-4 w-4" aria-hidden="true" />
+            Failed to load analytics: {error}
+          </span>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="cursor-pointer rounded-lg border border-[#991B1B]/30 bg-white px-3 py-1.5 text-xs font-medium hover:border-[#991B1B]"
+          >
+            Retry
+          </button>
         </div>
       </section>
     );
@@ -192,7 +211,7 @@ export function AnalyticsDashboard({
 
           <div className="mt-6 border-t border-[#E6E2DA] pt-5">
             <h3 className="text-xs font-semibold text-[#78716C]">Interactions by Action Type</h3>
-            <div className="mt-3 grid grid-cols-5 gap-2 text-center">
+            <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-3 lg:grid-cols-6">
               {Object.entries(analytics.interactionBreakdown).map(([type, count]) => (
                 <div key={type} className="rounded-lg bg-[#FAF9F6] p-2.5">
                   <div className="font-mono text-lg font-semibold tabular-nums text-[#141413]">
@@ -205,6 +224,13 @@ export function AnalyticsDashboard({
           </div>
         </div>
       </div>
+
+      <FeedbackDashboard
+        stats={feedbackStats}
+        loading={feedbackLoading}
+        error={feedbackError}
+        onRetry={onRefreshFeedback}
+      />
 
       {/* Live Interaction Stream Table */}
       <div className="mt-8 rounded-xl border border-[#E6E2DA] bg-white">

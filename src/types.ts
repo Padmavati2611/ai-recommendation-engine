@@ -1,6 +1,46 @@
 export type InteractionType = 'view' | 'click' | 'like' | 'rating' | 'add_to_cart' | 'purchase';
 export type InteractionSource = 'catalog' | 'recommended' | 'feed' | 'similar' | 'popular';
 
+export interface RecommendationFeedbackInput {
+  user_id: string;
+  product_id: string;
+  helpful: boolean;
+  rating?: number | null;
+  comment?: string | null;
+  source?: InteractionSource;
+}
+
+export interface RecommendationFeedbackItem {
+  id: string;
+  userId: string;
+  productId: string;
+  helpful: boolean;
+  rating: number | null;
+  comment: string | null;
+  source: InteractionSource;
+  timestamp: string;
+}
+
+export interface FeedbackProductStats {
+  productId: string;
+  productName: string;
+  category: string;
+  total: number;
+  helpful: number;
+  notHelpful: number;
+  averageRating: number | null;
+  positivePercent: number;
+}
+
+export interface FeedbackStats {
+  total: number;
+  helpful: number;
+  notHelpful: number;
+  positivePercent: number;
+  averageRating: number | null;
+  products: FeedbackProductStats[];
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -29,6 +69,7 @@ export interface ScoreBreakdown {
   semanticScore: number;
   collaborativeScore: number;
   popularityScore: number;
+  feedbackAdjustment?: number;
   finalScore: number;
 }
 

@@ -1,5 +1,5 @@
 import { Heart, Info, Plus, Star } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { InteractionSource, InteractionType, Product, ScoreBreakdown } from '../types.ts';
 import { formatINR } from '../utils/currency.ts';
 
@@ -10,13 +10,14 @@ interface ProductCardProps {
   score?: number;
   breakdown?: ScoreBreakdown;
   isWishlisted?: boolean;
+  feedback?: ReactNode;
   onSelect: (product: Product, source: InteractionSource) => void;
   onToggleWishlist: (product: Product, source: InteractionSource) => void;
   onInteract: (
     product: Product,
     type: InteractionType,
     source: InteractionSource,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }
 
 export function ProductCard({
@@ -26,6 +27,7 @@ export function ProductCard({
   score,
   breakdown,
   isWishlisted = false,
+  feedback,
   onSelect,
   onToggleWishlist,
   onInteract,
@@ -102,6 +104,8 @@ export function ProductCard({
                 type="button"
                 onClick={() => setShowBreakdown((prev) => !prev)}
                 title="View recommendation score breakdown"
+                aria-expanded={showBreakdown}
+                aria-controls={`breakdown-${product.id}`}
                 className="inline-flex cursor-pointer items-center gap-1 font-mono text-xs font-medium tabular-nums text-[#9A3412] hover:underline shrink-0"
               >
                 <Info className="h-3.5 w-3.5" aria-hidden="true" />
@@ -126,8 +130,10 @@ export function ProductCard({
             </p>
           )}
 
+          {feedback}
+
           {showBreakdown && breakdown && (
-            <div className="mt-3 border-t border-[#E6E2DA] pt-3 text-xs text-[#57534E]">
+            <div id={`breakdown-${product.id}`} className="mt-3 border-t border-[#E6E2DA] pt-3 text-xs text-[#57534E]">
               <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono tabular-nums">
                 <div className="flex justify-between">
                   <span>Content</span>
@@ -145,6 +151,12 @@ export function ProductCard({
                   <span>Popular</span>
                   <span>{Math.round(breakdown.popularityScore * 100)}%</span>
                 </div>
+                {typeof breakdown.feedbackAdjustment === 'number' && (
+                  <div className="col-span-2 flex justify-between">
+                    <span>Feedback</span>
+                    <span>{breakdown.feedbackAdjustment > 0 ? '+' : ''}{Math.round(breakdown.feedbackAdjustment * 100)}%</span>
+                  </div>
+                )}
               </div>
             </div>
           )}

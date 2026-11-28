@@ -15,7 +15,7 @@ interface ProductDetailModalProps {
     product: Product,
     type: InteractionType,
     source: InteractionSource,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }
 
 export function ProductDetailModal({
@@ -53,6 +53,15 @@ export function ProductDetailModal({
       cancelled = true;
     };
   }, [product]);
+
+  useEffect(() => {
+    if (!product) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [product, onClose]);
 
   if (!product) return null;
 
@@ -148,8 +157,8 @@ export function ProductDetailModal({
                 <button
                   type="button"
                   onClick={async () => {
-                    await onInteract(product, 'purchase', source);
-                    setPurchasedNotice(true);
+                    const saved = await onInteract(product, 'purchase', source);
+                    if (saved) setPurchasedNotice(true);
                   }}
                   className="cursor-pointer rounded-lg border border-[#9A3412] bg-[#9A3412] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#7C2D12] whitespace-nowrap"
                 >

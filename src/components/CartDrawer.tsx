@@ -1,5 +1,5 @@
 import { CheckCircle2, Minus, Plus, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CartItem } from '../types.ts';
 import { formatINR } from '../utils/currency.ts';
 
@@ -9,7 +9,7 @@ interface CartDrawerProps {
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
   onRemove: (productId: string) => void;
-  onCheckout: () => Promise<void>;
+  onCheckout: () => Promise<boolean>;
 }
 
 export function CartDrawer({
@@ -23,6 +23,15 @@ export function CartDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const subtotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
@@ -30,8 +39,10 @@ export function CartDrawer({
   const handleCompleteOrder = async () => {
     setSubmitting(true);
     try {
-      await onCheckout();
-      setConfirmedOrder(`Order #AC-${Math.floor(1000 + Math.random() * 9000)} Confirmed`);
+      const saved = await onCheckout();
+      if (saved) {
+        setConfirmedOrder(`Order #AC-${Math.floor(1000 + Math.random() * 9000)} Confirmed`);
+      }
     } finally {
       setSubmitting(false);
     }

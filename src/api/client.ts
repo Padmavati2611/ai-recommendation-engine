@@ -1,11 +1,14 @@
 import {
   AnalyticsSummary,
   AssistantResponse,
+  FeedbackStats,
   FeedResponse,
   HealthResponse,
   InteractionInput,
   InteractionsResponse,
   ProductsResponse,
+  RecommendationFeedbackInput,
+  RecommendationFeedbackItem,
   RecommendationRequest,
   RecommendationsResponse,
   SimilarRecommendationsResponse,
@@ -108,6 +111,25 @@ export const api = {
   deleteInteractions: (userId: string) =>
     request<{ status: string; userId: string }>(
       `/api/interactions/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    ),
+
+  postRecommendationFeedback: (payload: RecommendationFeedbackInput) =>
+    request<{ status: string; feedback: RecommendationFeedbackItem }>(
+      '/api/recommendations/feedback',
+      { method: 'POST', body: jsonBody(payload) },
+    ),
+
+  getFeedbackStats: () => request<FeedbackStats>('/api/recommendations/feedback/stats'),
+
+  getFeedback: (userId: string) =>
+    request<{ userId: string; total: number; feedback: RecommendationFeedbackItem[] }>(
+      `/api/recommendations/feedback/${encodeURIComponent(userId)}`,
+    ),
+
+  deleteFeedback: (userId: string) =>
+    request<{ status: string; userId: string; removed: number }>(
+      `/api/recommendations/feedback/${encodeURIComponent(userId)}`,
       { method: 'DELETE' },
     ),
 

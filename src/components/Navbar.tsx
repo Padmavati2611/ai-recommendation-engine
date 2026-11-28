@@ -87,6 +87,36 @@ export function Navbar({
           </button>
         </div>
       </div>
+
+      <nav
+        aria-label="Mobile navigation"
+        className="flex gap-2 overflow-x-auto border-t border-[#E6E2DA] px-4 py-2 md:hidden"
+      >
+        {[
+          { label: 'For You', view: 'storefront' as const, anchor: 'for-you' },
+          { label: 'Catalog', view: 'storefront' as const, anchor: 'catalog' },
+          { label: 'Feed', view: 'storefront' as const, anchor: 'feed' },
+          { label: 'Analytics', view: 'analytics' as const },
+        ].map((link) => {
+          const active =
+            (link.view === 'analytics' && activeView === 'analytics') ||
+            (link.view === 'storefront' && activeView === 'storefront');
+          return (
+            <button
+              key={link.label}
+              type="button"
+              onClick={() => onNavigate(link.view, link.anchor)}
+              className={`cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium ${
+                active
+                  ? 'bg-[#141413] text-[#FAF9F6]'
+                  : 'bg-[#F2F0EB] text-[#57534E] hover:bg-[#E6E2DA]'
+              }`}
+            >
+              {link.label}
+            </button>
+          );
+        })}
+      </nav>
     </header>
   );
 }

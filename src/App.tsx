@@ -1,9 +1,14 @@
 import { ArrowRight, ChevronLeft, ChevronRight, Heart, RotateCcw, Search, User } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api/client.ts';
+import { ApiError, api } from './api/client.ts';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard.tsx';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { Navbar } from './components/Navbar.tsx';
+import {
+  RecommendationFeedback,
+  type FeedbackDraft,
+  type FeedbackStatus,
+} from './components/RecommendationFeedback.tsx';
 import { ProductCard } from './components/ProductCard.tsx';
 import { ProductDetailModal } from './components/ProductDetailModal.tsx';
 import { ShoppingAssistant } from './components/ShoppingAssistant.tsx';
@@ -12,9 +17,11 @@ import {
   AnalyticsSummary,
   CartItem,
   FeedResponse,
+  FeedbackStats,
   InteractionSource,
   InteractionType,
   Product,
+  RecommendationItem,
   RecommendationPreferences,
   RecommendationRequest,
   RecommendationsResponse,
@@ -31,6 +38,12 @@ type PreferenceForm = {
   maxPrice: string;
   minRating: string;
   excludeInteracted: boolean;
+};
+
+type FeedbackEntry = {
+  status: FeedbackStatus;
+  helpful?: boolean;
+  error?: string | null;
 };
 
 const EMPTY_PREFERENCE_FORM: PreferenceForm = {
@@ -154,6 +167,7 @@ export default function App() {
     useState<RecommendationPreferences | null>(null);
   const activePreferencesRef = useRef<RecommendationPreferences>(EMPTY_PREFERENCES);
   const lastValidRequestRef = useRef<RecommendationRequest | null>(null);
+  const productRequestRef = useRef(0);
   const [carouselOffset, setCarouselOffset] = useState(0);
   const [apiStatus, setApiStatus] = useState<{ connected: boolean; items: number } | null>(null);
 
@@ -173,6 +187,13 @@ export default function App() {
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
 
+  const [feedbackStats, setFeedbackStats] = useState<FeedbackStats | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackByProduct, setFeedbackByProduct] = useState<Record<string, FeedbackEntry>>({});
+  const feedbackInFlightRef = useRef<Set<string>>(new Set());
+  const feedbackSavedRef = useRef<Set<string>>(new Set());
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -186,7 +207,11 @@ export default function App() {
   }, [toastMessage]);
 
   useEffect(() => {
-    localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
+    try {
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
+    } catch {
+      setToastMessage('Wishlist could not be saved on this device.');
+    }
   }, [wishlist]);
 
   const fetchUsers = useCallback(async () => {
@@ -199,6 +224,8 @@ export default function App() {
   }, []);
 
   const fetchProducts = useCallback(async () => {
+    const requestId = productRequestRef.current + 1;
+    productRequestRef.current = requestId;
     setLoadingProducts(true);
     setProductsError(null);
     try {
@@ -207,11 +234,17 @@ export default function App() {
         category: selectedCategory,
         sort: sortBy,
       });
-      setProducts(Array.isArray(data.products) ? data.products : []);
+      if (requestId === productRequestRef.current) {
+        setProducts(Array.isArray(data.products) ? data.products : []);
+      }
     } catch (err) {
-      setProductsError(err instanceof Error ? err.message : 'Failed to load catalog');
+      if (requestId === productRequestRef.current) {
+        setProductsError(err instanceof Error ? err.message : 'Failed to load catalog');
+      }
     } finally {
-      setLoadingProducts(false);
+      if (requestId === productRequestRef.current) {
+        setLoadingProducts(false);
+      }
     }
   }, [searchQuery, selectedCategory, sortBy]);
 
@@ -275,6 +308,18 @@ export default function App() {
       setAnalyticsError(err instanceof Error ? err.message : 'Unable to load analytics');
     } finally {
       setLoadingAnalytics(false);
+    }
+  }, []);
+
+  const fetchFeedbackStats = useCallback(async () => {
+    setFeedbackLoading(true);
+    setFeedbackError(null);
+    try {
+      setFeedbackStats(await api.getFeedbackStats());
+    } catch (err) {
+      setFeedbackError(err instanceof Error ? err.message : 'Unable to load feedback analytics');
+    } finally {
+      setFeedbackLoading(false);
     }
   }, []);
 
@@ -348,15 +393,16 @@ export default function App() {
   useEffect(() => {
     if (activeView === 'analytics') {
       void fetchAnalytics();
+      void fetchFeedbackStats();
     }
-  }, [activeView, fetchAnalytics]);
+  }, [activeView, fetchAnalytics, fetchFeedbackStats]);
 
   const handleInteract = useCallback(
     async (
       product: Product,
       interactionType: InteractionType,
       source: InteractionSource,
-    ) => {
+    ): Promise<boolean> => {
       try {
         await api.postInteraction({
           user_id: activeUserId,
@@ -394,11 +440,64 @@ export default function App() {
         if (activeView === 'analytics') {
           void fetchAnalytics();
         }
+        return true;
       } catch {
         showToast('Could not save interaction. Please retry.');
+        return false;
       }
     },
     [activeUserId, activeView, fetchAnalytics, fetchRecommendationsAndFeed, fetchUsers, showToast],
+  );
+
+  const handleFeedbackSubmit = useCallback(
+    async (product: Product, source: InteractionSource, draft: FeedbackDraft) => {
+      if (
+        feedbackInFlightRef.current.has(product.id) ||
+        feedbackSavedRef.current.has(product.id)
+      ) {
+        return;
+      }
+
+      feedbackInFlightRef.current.add(product.id);
+      setFeedbackByProduct((prev) => ({ ...prev, [product.id]: { status: 'submitting' } }));
+
+      try {
+        const result = await api.postRecommendationFeedback({
+          user_id: activeUserId,
+          product_id: product.id,
+          helpful: draft.helpful,
+          rating: draft.rating,
+          comment: draft.comment,
+          source,
+        });
+        feedbackSavedRef.current.add(product.id);
+        setFeedbackByProduct((prev) => ({
+          ...prev,
+          [product.id]: { status: 'saved', helpful: result.feedback.helpful },
+        }));
+        showToast(`Feedback saved for ${product.name} — ranking updated`);
+        await Promise.all([
+          fetchFeedbackStats(),
+          fetchRecommendationsAndFeed(activeUserId, activePreferencesRef.current),
+        ]);
+      } catch (err) {
+        const duplicate = err instanceof ApiError && err.status === 409;
+        const message = err instanceof Error ? err.message : 'Could not save feedback. Please retry.';
+        if (duplicate) feedbackSavedRef.current.add(product.id);
+        setFeedbackByProduct((prev) => ({
+          ...prev,
+          [product.id]: { status: 'error', error: message },
+        }));
+        showToast(
+          duplicate
+            ? 'Feedback already saved for this recommendation.'
+            : 'Could not save feedback. Please retry.',
+        );
+      } finally {
+        feedbackInFlightRef.current.delete(product.id);
+      }
+    },
+    [activeUserId, fetchFeedbackStats, fetchRecommendationsAndFeed, showToast],
   );
 
   const handleToggleWishlist = useCallback(
@@ -453,27 +552,37 @@ export default function App() {
     }
   };
 
-  const handleCheckout = async () => {
-    try {
-      for (const item of cart) {
+  const handleCheckout = async (): Promise<boolean> => {
+    let saved = 0;
+    let failed = 0;
+    for (const item of cart) {
+      try {
         await api.postInteraction({
           user_id: activeUserId,
           product_id: item.product.id,
           interaction_type: 'purchase',
           source: 'catalog',
         });
+        saved += 1;
+      } catch {
+        failed += 1;
       }
-      setCart([]);
-      await Promise.all([
-        fetchRecommendationsAndFeed(activeUserId, activePreferencesRef.current),
-        fetchUsers(),
-      ]);
-      if (activeView === 'analytics') {
-        void fetchAnalytics();
-      }
-    } catch {
-      showToast('Checkout could not be saved. Please retry.');
     }
+
+    await Promise.all([
+      fetchRecommendationsAndFeed(activeUserId, activePreferencesRef.current),
+      fetchUsers(),
+    ]);
+    if (activeView === 'analytics') {
+      void fetchAnalytics();
+    }
+
+    if (failed > 0) {
+      showToast(`Saved ${saved} purchase(s); ${failed} failed. Cart kept for retry.`);
+      return false;
+    }
+    setCart([]);
+    return true;
   };
 
   const handleNavigate = (view: 'storefront' | 'analytics', anchorId?: string) => {
@@ -506,6 +615,22 @@ export default function App() {
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const wishlistIds = useMemo(() => new Set(wishlist.map((item) => item.id)), [wishlist]);
 
+  const renderRecommendationFeedback = (
+    item: RecommendationItem,
+    source: InteractionSource,
+  ) => {
+    const state = feedbackByProduct[item.product.id] ?? { status: 'idle' as FeedbackStatus };
+    return (
+      <RecommendationFeedback
+        productName={item.product.name}
+        status={state.status}
+        savedHelpful={state.helpful}
+        error={state.error}
+        onSubmit={(draft) => handleFeedbackSubmit(item.product, source, draft)}
+      />
+    );
+  };
+
   return (
     <div id="top" className="min-h-screen bg-[#FAF9F6] text-[#141413]">
       <Navbar
@@ -521,7 +646,11 @@ export default function App() {
           analytics={analytics}
           loading={loadingAnalytics}
           error={analyticsError}
+          feedbackStats={feedbackStats}
+          feedbackLoading={feedbackLoading}
+          feedbackError={feedbackError}
           onRefresh={() => void fetchAnalytics()}
+          onRefreshFeedback={() => void fetchFeedbackStats()}
         />
       ) : (
         <main>
@@ -864,6 +993,10 @@ export default function App() {
                       score={item.score}
                       breakdown={item.breakdown}
                       isWishlisted={wishlistIds.has(item.product.id)}
+                      feedback={renderRecommendationFeedback(
+                        item,
+                        recData?.isNewUser ? 'popular' : 'recommended',
+                      )}
                       onSelect={handleSelectProduct}
                       onToggleWishlist={handleToggleWishlist}
                       onInteract={handleInteract}
