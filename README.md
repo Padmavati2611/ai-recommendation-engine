@@ -38,8 +38,10 @@ ai-recommendation-engine/
 │   ├── day9/
 │   │   ├── database_documentation.md
 │   │   └── database_schema.png
-│   └── day10/
-│       └── api_documentation.md          # Day 10 API docs
+│   ├── day10/
+│   │   └── api_documentation.md          # Day 10 API docs
+│   └── day12/
+│       └── testing.md                    # Day 12 test cases and results
 ├── server/
 │   ├── analytics.ts
 │   ├── assistant.ts
@@ -48,7 +50,11 @@ ai-recommendation-engine/
 │   └── types.ts
 ├── src/
 │   ├── api/client.ts            # Single frontend API client (Day 11)
+│   ├── components/              # Includes feedback UI and analytics dashboard (Day 12)
 │   └── ...                      # React components / pages
+├── tests/
+│   ├── day12-baseline.mjs       # Baseline/regression API sweep
+│   └── day12-smoke.mjs          # Feedback API/ranking smoke tests
 ├── .env.example
 ├── server.ts                    # Express API + Vite dev server
 ├── package.json
@@ -304,6 +310,76 @@ curl -X OPTIONS http://localhost:3000/api/recommendations \
 ```
 
 The CORS preflight should return `204` with `Access-Control-Allow-Origin: *`, the expected methods, and `Content-Type, Authorization` in `Access-Control-Allow-Headers`.
+
+## Day 12 — Feedback and Accuracy Tracking
+
+Day 12 adds a feedback loop to the existing system without changing the React + Express + SQLite stack or redesigning the UI. Users can mark any generated recommendation as Helpful or Not Helpful, optionally add a 1–5 star rating and comment, and see live accuracy metrics in the Analytics view.
+
+### What was added
+
+- `recommendation_feedback` table in SQLite with one submission per `user_id + item_id`, boolean helpful flag, optional rating, optional comment, source, and timestamp.
+- Feedback API routes:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/recommendations/feedback` | Save feedback; duplicate user/item submissions return HTTP 409 |
+| GET | `/api/recommendations/feedback/stats` | Aggregate totals, positive rate, average rating, and per-product stats |
+| GET | `/api/recommendations/feedback/:userId` | Read feedback for one user |
+| DELETE | `/api/recommendations/feedback/:userId` | Reset feedback for one user |
+
+- Feedback-aware ranking: helpful feedback adds a small positive score adjustment and an explanation; unhelpful feedback adds a small negative adjustment. The adjustment is capped at `±0.05` so preference and interaction signals remain dominant.
+- Recommendation cards now include compact Helpful / Not Helpful controls with optional stars and comment, duplicate guards, inline errors, and saved confirmation.
+- Analytics now includes a feedback dashboard with total feedback, helpful/not-helpful counts, positive rate, average rating, and most-liked recommendations.
+
+### Feedback request example
+
+```bash
+curl -X POST http://localhost:3000/api/recommendations/feedback \
+  -H "Content-Type: application/json" \
+  -d "{\"user_id\":\"alex_chen\",\"product_id\":\"prod-audio-01\",\"helpful\":true,\"rating\":5,\"comment\":\"Accurate recommendation\",\"source\":\"recommended\"}"
+```
+
+Submitting the same user/product again returns HTTP 409 with:
+
+```json
+{
+  "error": "Feedback already exists for this recommendation. Duplicate submissions are not allowed."
+}
+```
+
+### Bugs fixed in Day 12
+
+- Invalid `k` values now return HTTP 400 instead of silently returning zero recommendations.
+- Numeric product IDs and numeric user aliases now resolve correctly.
+- CORS headers are present even when malformed JSON fails body parsing.
+- Checkout and Buy Now no longer show success when persistence fails.
+- Search results now ignore stale responses from earlier queries.
+- Wishlist storage failures are handled without crashing.
+- Dialogs close with Escape and score breakdown toggles expose correct ARIA state.
+- Analytics and mobile navigation layouts now work on narrow screens.
+
+### Day 12 verification
+
+```bash
+npm run lint
+npm run build
+npm run dev
+```
+
+In a second terminal:
+
+```bash
+npm run test:baseline
+npm run test:smoke
+```
+
+`test:baseline` executes 19 regression checks; `test:smoke` executes 10 feedback checks and cleans up its own records. Full executed test cases, inputs, expected/actual results, statuses, and not-run browser checks are documented in [`docs/day12/testing.md`](docs/day12/testing.md).
+
+### Known limitations
+
+- Browser visual and responsive checks were not executed because browser automation was unavailable; they are recorded as `NOT RUN` in the test document.
+- The production build emits an informational chunk-size warning because the React bundle exceeds 500 kB.
+- Feedback is immutable per user/product; changing an existing vote requires deleting the user's feedback and submitting again.
 
 ## Phase 8 – Wishlist / Favorites System
 
