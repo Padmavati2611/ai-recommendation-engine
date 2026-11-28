@@ -50,6 +50,14 @@ export interface RecommendationItem {
   breakdown: ScoreBreakdown;
 }
 
+export interface AppliedRecommendationFilters {
+  categories: string[];
+  interests: string[];
+  maxPrice: number | null;
+  minRating: number | null;
+  excludeInteracted: boolean;
+}
+
 export interface RecommendationsResponse {
   userId: string;
   isNewUser: boolean;
@@ -57,6 +65,8 @@ export interface RecommendationsResponse {
   algorithm: string;
   formulaDescription: string;
   recommendations: RecommendationItem[];
+  appliedFilters?: AppliedRecommendationFilters;
+  matchedPreferences?: number;
 }
 
 export interface FeedResponse {

@@ -1,5 +1,6 @@
 import { Check, Heart, ShoppingBag, Star, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { api } from '../api/client.ts';
 import { InteractionSource, InteractionType, Product, RecommendationItem } from '../types.ts';
 import { formatINR } from '../utils/currency.ts';
 
@@ -32,16 +33,25 @@ export function ProductDetailModal({
 
   useEffect(() => {
     if (!product) return;
+    let cancelled = false;
     setPurchasedNotice(false);
     setLoadingSimilar(true);
 
-    fetch(`/api/recommendations/similar/${encodeURIComponent(product.id)}?k=3`)
-      .then((res) => res.json())
+    api
+      .getSimilarRecommendations(product.id, 3)
       .then((data) => {
-        setSimilar(Array.isArray(data.recommendations) ? data.recommendations : []);
+        if (!cancelled) setSimilar(Array.isArray(data.recommendations) ? data.recommendations : []);
       })
-      .catch(() => setSimilar([]))
-      .finally(() => setLoadingSimilar(false));
+      .catch(() => {
+        if (!cancelled) setSimilar([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSimilar(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [product]);
 
   if (!product) return null;

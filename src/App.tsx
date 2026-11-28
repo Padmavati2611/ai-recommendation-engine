@@ -1,5 +1,6 @@
 import { ArrowRight, ChevronLeft, ChevronRight, Heart, RotateCcw, Search, User } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from './api/client.ts';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard.tsx';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { Navbar } from './components/Navbar.tsx';
@@ -14,6 +15,8 @@ import {
   InteractionSource,
   InteractionType,
   Product,
+  RecommendationPreferences,
+  RecommendationRequest,
   RecommendationsResponse,
   UserPersona,
 } from './types.ts';
@@ -21,6 +24,92 @@ import { formatINR } from './utils/currency.ts';
 
 const CATEGORIES = ['All', 'Audio', 'Workspace', 'Home & Living', 'Carry & Travel'] as const;
 const WISHLIST_STORAGE_KEY = 'ai-recommendation-wishlist';
+
+type PreferenceForm = {
+  category: string;
+  interests: string;
+  maxPrice: string;
+  minRating: string;
+  excludeInteracted: boolean;
+};
+
+const EMPTY_PREFERENCE_FORM: PreferenceForm = {
+  category: 'All',
+  interests: '',
+  maxPrice: '',
+  minRating: '',
+  excludeInteracted: false,
+};
+
+const EMPTY_PREFERENCES: RecommendationPreferences = {
+  categories: [],
+  interests: [],
+  maxPrice: null,
+  minRating: null,
+  excludeInteracted: false,
+};
+
+function validatePreferenceForm(form: PreferenceForm):
+  | { ok: true; value: RecommendationPreferences }
+  | { ok: false; message: string } {
+  if (!CATEGORIES.includes(form.category as (typeof CATEGORIES)[number])) {
+    return { ok: false, message: 'Choose a valid category.' };
+  }
+
+  const seen = new Set<string>();
+  const interests: string[] = [];
+  for (const raw of form.interests.split(',')) {
+    const token = raw.trim();
+    if (!token) continue;
+    if (token.length < 2 || token.length > 40) {
+      return { ok: false, message: 'Each interest must be between 2 and 40 characters.' };
+    }
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    interests.push(token);
+    if (interests.length > 8) {
+      return { ok: false, message: 'Enter at most 8 interests.' };
+    }
+  }
+
+  const maxPrice = form.maxPrice.trim() ? Number(form.maxPrice) : null;
+  if (maxPrice != null && (!Number.isFinite(maxPrice) || maxPrice < 0 || maxPrice > 1_000_000)) {
+    return { ok: false, message: 'Maximum price must be between 0 and 1,000,000.' };
+  }
+
+  const minRating = form.minRating.trim() ? Number(form.minRating) : null;
+  if (minRating != null && (!Number.isFinite(minRating) || minRating < 0 || minRating > 5)) {
+    return { ok: false, message: 'Minimum rating must be between 0 and 5.' };
+  }
+
+  return {
+    ok: true,
+    value: {
+      categories: form.category === 'All' ? [] : [form.category],
+      interests,
+      maxPrice,
+      minRating,
+      excludeInteracted: form.excludeInteracted,
+    },
+  };
+}
+
+function buildRecommendationRequest(
+  userId: string,
+  preferences: RecommendationPreferences,
+  k = 6,
+): RecommendationRequest {
+  return {
+    user_id: userId,
+    k,
+    categories: preferences.categories,
+    interests: preferences.interests,
+    maxPrice: preferences.maxPrice,
+    minRating: preferences.minRating,
+    excludeInteracted: preferences.excludeInteracted,
+  };
+}
 
 function loadWishlist(): Product[] {
   try {
@@ -59,6 +148,12 @@ export default function App() {
   const [recData, setRecData] = useState<RecommendationsResponse | null>(null);
   const [loadingRecs, setLoadingRecs] = useState(true);
   const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
+  const [submittingRecs, setSubmittingRecs] = useState(false);
+  const [preferenceForm, setPreferenceForm] = useState<PreferenceForm>(EMPTY_PREFERENCE_FORM);
+  const [submittedPreferences, setSubmittedPreferences] =
+    useState<RecommendationPreferences | null>(null);
+  const activePreferencesRef = useRef<RecommendationPreferences>(EMPTY_PREFERENCES);
+  const lastValidRequestRef = useRef<RecommendationRequest | null>(null);
   const [carouselOffset, setCarouselOffset] = useState(0);
   const [apiStatus, setApiStatus] = useState<{ connected: boolean; items: number } | null>(null);
 
@@ -96,9 +191,7 @@ export default function App() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch('/api/users');
-      if (!res.ok) throw new Error('Unable to load user profiles');
-      const data = await res.json();
+      const data = await api.getUsers();
       setUsers(Array.isArray(data.users) ? data.users : []);
     } catch {
       setUsers([]);
@@ -109,14 +202,11 @@ export default function App() {
     setLoadingProducts(true);
     setProductsError(null);
     try {
-      const params = new URLSearchParams();
-      if (searchQuery.trim()) params.set('q', searchQuery.trim());
-      if (selectedCategory !== 'All') params.set('category', selectedCategory);
-      params.set('sort', sortBy);
-
-      const res = await fetch(`/api/products?${params.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await api.getProducts({
+        q: searchQuery,
+        category: selectedCategory,
+        sort: sortBy,
+      });
       setProducts(Array.isArray(data.products) ? data.products : []);
     } catch (err) {
       setProductsError(err instanceof Error ? err.message : 'Failed to load catalog');
@@ -125,54 +215,47 @@ export default function App() {
     }
   }, [searchQuery, selectedCategory, sortBy]);
 
-  const fetchRecommendationsAndFeed = useCallback(async (userId: string) => {
-    setLoadingRecs(true);
-    setRecommendationsError(null);
-    try {
-      const [recRes, feedRes, intRes] = await Promise.all([
-        fetch('/api/recommendations', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: userId, k: 6 }),
-        }),
-        fetch(`/api/feed/${encodeURIComponent(userId)}`),
-        fetch(`/api/interactions/${encodeURIComponent(userId)}`),
-      ]);
+  const fetchRecommendationsAndFeed = useCallback(
+    async (userId: string, preferences: RecommendationPreferences = activePreferencesRef.current) => {
+      setLoadingRecs(true);
+      setRecommendationsError(null);
+      activePreferencesRef.current = preferences;
+      const payload = buildRecommendationRequest(userId, preferences);
+      lastValidRequestRef.current = payload;
 
-      if (!recRes.ok) throw new Error(`HTTP ${recRes.status}`);
-      const recJson = (await recRes.json()) as RecommendationsResponse;
-      setRecData(recJson);
-      setCarouselOffset(0);
+      try {
+        const [recJson, feedJson, intJson] = await Promise.all([
+          api.getRecommendations(payload),
+          api.getFeed(userId).catch(() => null),
+          api.getInteractions(userId).catch(() => null),
+        ]);
 
-      if (feedRes.ok) {
-        const feedJson = (await feedRes.json()) as FeedResponse;
-        setFeedData(feedJson);
-      }
+        setRecData(recJson);
+        setCarouselOffset(0);
 
-      if (intRes.ok) {
-        const intJson = await intRes.json();
-        const liked = new Set<string>();
-        if (Array.isArray(intJson.interactions)) {
-          for (const item of intJson.interactions) {
-            if (item.interactionType === 'like') {
-              liked.add(item.productId);
-            }
+        if (feedJson) setFeedData(feedJson);
+        if (intJson) {
+          const liked = new Set<string>();
+          for (const item of intJson.interactions ?? []) {
+            if (item.interactionType === 'like') liked.add(item.productId);
           }
+          setLikedIds(liked);
         }
-        setLikedIds(liked);
+      } catch (err) {
+        setRecData(null);
+        setRecommendationsError(
+          err instanceof Error ? err.message : 'Failed to load recommendations',
+        );
+      } finally {
+        setLoadingRecs(false);
       }
-    } catch (err) {
-      setRecommendationsError(err instanceof Error ? err.message : 'Failed to load recommendations');
-    } finally {
-      setLoadingRecs(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   const fetchHealth = useCallback(async () => {
     try {
-      const res = await fetch('/api/health');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await api.getHealth();
       setApiStatus({
         connected: Boolean(data?.database?.connected),
         items: Number(data?.database?.items ?? 0),
@@ -186,9 +269,7 @@ export default function App() {
     setLoadingAnalytics(true);
     setAnalyticsError(null);
     try {
-      const res = await fetch('/api/analytics?k=4');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as AnalyticsSummary;
+      const data = await api.getAnalytics(4);
       setAnalytics(data);
     } catch (err) {
       setAnalyticsError(err instanceof Error ? err.message : 'Unable to load analytics');
@@ -196,6 +277,60 @@ export default function App() {
       setLoadingAnalytics(false);
     }
   }, []);
+
+  const requestRecommendations = useCallback(
+    async (payload: RecommendationRequest, preferences: RecommendationPreferences) => {
+      setSubmittingRecs(true);
+      setLoadingRecs(true);
+      setRecommendationsError(null);
+      try {
+        const data = await api.getRecommendations(payload);
+        setRecData(data);
+        setCarouselOffset(0);
+        activePreferencesRef.current = preferences;
+        lastValidRequestRef.current = payload;
+        setSubmittedPreferences(preferences);
+      } catch (err) {
+        setRecommendationsError(
+          err instanceof Error ? err.message : 'Failed to load recommendations',
+        );
+      } finally {
+        setSubmittingRecs(false);
+        setLoadingRecs(false);
+      }
+    },
+    [],
+  );
+
+  const handlePreferenceSubmit = async (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+    if (submittingRecs || loadingRecs) return;
+
+    const validation = validatePreferenceForm(preferenceForm);
+    if (!validation.ok) {
+      setRecommendationsError(`Invalid input: ${validation.message}`);
+      return;
+    }
+
+    await requestRecommendations(
+      buildRecommendationRequest(activeUserId, validation.value),
+      validation.value,
+    );
+  };
+
+  const handleRetryRecommendations = () => {
+    if (submittingRecs || loadingRecs) return;
+    const payload =
+      lastValidRequestRef.current ??
+      buildRecommendationRequest(activeUserId, activePreferencesRef.current);
+    void requestRecommendations(payload, activePreferencesRef.current);
+  };
+
+  const handleClearPreferences = async () => {
+    setPreferenceForm(EMPTY_PREFERENCE_FORM);
+    setSubmittedPreferences(null);
+    await fetchRecommendationsAndFeed(activeUserId, EMPTY_PREFERENCES);
+  };
 
   useEffect(() => {
     void fetchUsers();
@@ -223,18 +358,12 @@ export default function App() {
       source: InteractionSource,
     ) => {
       try {
-        const res = await fetch('/api/interactions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            user_id: activeUserId,
-            product_id: product.id,
-            interaction_type: interactionType,
-            source,
-          }),
+        await api.postInteraction({
+          user_id: activeUserId,
+          product_id: product.id,
+          interaction_type: interactionType,
+          source,
         });
-
-        if (!res.ok) throw new Error('Could not record interaction');
 
         if (interactionType === 'like') {
           setLikedIds((prev) => {
@@ -258,7 +387,10 @@ export default function App() {
           showToast(`Purchased ${product.name} — AI profile updated`);
         }
 
-        await Promise.all([fetchRecommendationsAndFeed(activeUserId), fetchUsers()]);
+        await Promise.all([
+          fetchRecommendationsAndFeed(activeUserId, activePreferencesRef.current),
+          fetchUsers(),
+        ]);
         if (activeView === 'analytics') {
           void fetchAnalytics();
         }
@@ -308,29 +440,39 @@ export default function App() {
   );
 
   const handleResetActiveUser = async () => {
-    await fetch(`/api/interactions/${encodeURIComponent(activeUserId)}`, { method: 'DELETE' });
-    setLikedIds(new Set());
-    await Promise.all([fetchRecommendationsAndFeed(activeUserId), fetchUsers()]);
-    showToast(`Cleared history for ${activeUserId} — showing cold-start fallback`);
+    try {
+      await api.deleteInteractions(activeUserId);
+      setLikedIds(new Set());
+      await Promise.all([
+        fetchRecommendationsAndFeed(activeUserId, activePreferencesRef.current),
+        fetchUsers(),
+      ]);
+      showToast(`Cleared history for ${activeUserId} — showing cold-start fallback`);
+    } catch {
+      showToast('Could not clear history. Please retry.');
+    }
   };
 
   const handleCheckout = async () => {
-    for (const item of cart) {
-      await fetch('/api/interactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+    try {
+      for (const item of cart) {
+        await api.postInteraction({
           user_id: activeUserId,
           product_id: item.product.id,
           interaction_type: 'purchase',
           source: 'catalog',
-        }),
-      });
-    }
-    setCart([]);
-    await Promise.all([fetchRecommendationsAndFeed(activeUserId), fetchUsers()]);
-    if (activeView === 'analytics') {
-      void fetchAnalytics();
+        });
+      }
+      setCart([]);
+      await Promise.all([
+        fetchRecommendationsAndFeed(activeUserId, activePreferencesRef.current),
+        fetchUsers(),
+      ]);
+      if (activeView === 'analytics') {
+        void fetchAnalytics();
+      }
+    } catch {
+      showToast('Checkout could not be saved. Please retry.');
     }
   };
 
@@ -525,9 +667,162 @@ export default function App() {
               )}
             </div>
 
+            <form
+              onSubmit={(event) => void handlePreferenceSubmit(event)}
+              className="mt-6 rounded-xl border border-[#E6E2DA] bg-white p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="flex min-w-40 flex-1 flex-col gap-1.5 text-xs font-medium text-[#57534E]">
+                  Category
+                  <select
+                    value={preferenceForm.category}
+                    onChange={(e) =>
+                      setPreferenceForm((prev) => ({ ...prev, category: e.target.value }))
+                    }
+                    disabled={submittingRecs || loadingRecs}
+                    className="cursor-pointer rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] px-3 py-2 text-sm text-[#141413] focus:border-[#141413] focus:outline-none disabled:opacity-60"
+                  >
+                    {CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category === 'All' ? 'All categories' : category}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex min-w-56 flex-[2] flex-col gap-1.5 text-xs font-medium text-[#57534E]">
+                  Interests (comma separated)
+                  <input
+                    type="text"
+                    value={preferenceForm.interests}
+                    onChange={(e) =>
+                      setPreferenceForm((prev) => ({ ...prev, interests: e.target.value }))
+                    }
+                    placeholder="wireless, travel, walnut"
+                    disabled={submittingRecs || loadingRecs}
+                    className="w-full rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] px-3 py-2 text-sm text-[#141413] placeholder:text-[#78716C] focus:border-[#141413] focus:outline-none disabled:opacity-60"
+                  />
+                </label>
+
+                <label className="flex w-36 flex-col gap-1.5 text-xs font-medium text-[#57534E]">
+                  Max price (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={preferenceForm.maxPrice}
+                    onChange={(e) =>
+                      setPreferenceForm((prev) => ({ ...prev, maxPrice: e.target.value }))
+                    }
+                    placeholder="Any"
+                    disabled={submittingRecs || loadingRecs}
+                    className="w-full rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] px-3 py-2 text-sm text-[#141413] placeholder:text-[#78716C] focus:border-[#141413] focus:outline-none disabled:opacity-60"
+                  />
+                </label>
+
+                <label className="flex w-32 flex-col gap-1.5 text-xs font-medium text-[#57534E]">
+                  Min rating
+                  <input
+                    type="number"
+                    min="0"
+                    max="5"
+                    step="0.1"
+                    value={preferenceForm.minRating}
+                    onChange={(e) =>
+                      setPreferenceForm((prev) => ({ ...prev, minRating: e.target.value }))
+                    }
+                    placeholder="Any"
+                    disabled={submittingRecs || loadingRecs}
+                    className="w-full rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] px-3 py-2 text-sm text-[#141413] placeholder:text-[#78716C] focus:border-[#141413] focus:outline-none disabled:opacity-60"
+                  />
+                </label>
+
+                <label className="flex items-center gap-2 pb-2 text-xs text-[#57534E]">
+                  <input
+                    type="checkbox"
+                    checked={preferenceForm.excludeInteracted}
+                    onChange={(e) =>
+                      setPreferenceForm((prev) => ({
+                        ...prev,
+                        excludeInteracted: e.target.checked,
+                      }))
+                    }
+                    disabled={submittingRecs || loadingRecs}
+                    className="h-4 w-4 cursor-pointer accent-[#9A3412]"
+                  />
+                  Exclude viewed
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={submittingRecs || loadingRecs}
+                  className="cursor-pointer rounded-lg bg-[#141413] px-5 py-2 text-sm font-medium text-[#FAF9F6] transition-colors hover:bg-[#9A3412] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {submittingRecs ? 'Loading recommendations...' : 'Get Recommendations'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleClearPreferences()}
+                  disabled={submittingRecs || loadingRecs}
+                  className="cursor-pointer rounded-lg border border-[#E6E2DA] bg-white px-4 py-2 text-sm font-medium text-[#57534E] transition-colors hover:border-[#141413] hover:text-[#141413] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Clear
+                </button>
+              </div>
+
+              {submittedPreferences && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-[#78716C]">
+                  <span className="font-medium text-[#57534E]">Applied filters:</span>
+                  {submittedPreferences.categories.length === 0 &&
+                  submittedPreferences.interests.length === 0 &&
+                  submittedPreferences.maxPrice == null &&
+                  submittedPreferences.minRating == null &&
+                  !submittedPreferences.excludeInteracted ? (
+                    <span className="rounded-md bg-[#F2F0EB] px-2 py-1">All items</span>
+                  ) : (
+                    <>
+                      {submittedPreferences.categories.map((category) => (
+                        <span key={category} className="rounded-md bg-[#F2F0EB] px-2 py-1">
+                          {category}
+                        </span>
+                      ))}
+                      {submittedPreferences.interests.map((interest) => (
+                        <span key={interest} className="rounded-md bg-[#F2F0EB] px-2 py-1">
+                          {interest}
+                        </span>
+                      ))}
+                      {submittedPreferences.maxPrice != null && (
+                        <span className="rounded-md bg-[#F2F0EB] px-2 py-1">
+                          Under {formatINR(submittedPreferences.maxPrice)}
+                        </span>
+                      )}
+                      {submittedPreferences.minRating != null && (
+                        <span className="rounded-md bg-[#F2F0EB] px-2 py-1">
+                          {submittedPreferences.minRating}+ rating
+                        </span>
+                      )}
+                      {submittedPreferences.excludeInteracted && (
+                        <span className="rounded-md bg-[#F2F0EB] px-2 py-1">Exclude viewed</span>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </form>
+
             {recommendationsError ? (
               <div className="mt-6 rounded-xl border border-[#DC2626]/30 bg-[#FEF2F2] p-6 text-sm text-[#991B1B]">
-                Error loading recommendations: {recommendationsError}
+                <p className="font-medium">Recommendations could not be loaded.</p>
+                <p className="mt-1">{recommendationsError}</p>
+                <button
+                  type="button"
+                  onClick={handleRetryRecommendations}
+                  disabled={submittingRecs || loadingRecs}
+                  className="mt-4 cursor-pointer rounded-lg border border-[#991B1B]/40 bg-white px-4 py-2 text-xs font-medium text-[#991B1B] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Retry
+                </button>
               </div>
             ) : loadingRecs ? (
               <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
@@ -535,23 +830,47 @@ export default function App() {
                   <div key={i} className="h-96 animate-pulse rounded-xl bg-[#F2F0EB]" />
                 ))}
               </div>
-            ) : (
-              <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {visibleRecommendations.map((item) => (
-                  <ProductCard
-                    key={item.product.id}
-                    product={item.product}
-                    source={recData?.isNewUser ? 'popular' : 'recommended'}
-                    explanation={item.explanation}
-                    score={item.score}
-                    breakdown={item.breakdown}
-                    isWishlisted={wishlistIds.has(item.product.id)}
-                    onSelect={handleSelectProduct}
-                    onToggleWishlist={handleToggleWishlist}
-                    onInteract={handleInteract}
-                  />
-                ))}
+            ) : recData && recData.recommendations.length === 0 ? (
+              <div className="mt-6 rounded-xl border border-[#E6E2DA] bg-[#FAF9F6] p-12 text-center">
+                <p className="font-display text-lg font-medium text-[#141413]">
+                  No recommendations found. Try changing your preferences.
+                </p>
+                <p className="mt-1 text-sm text-[#57534E]">
+                  Widen the category, remove an interest, or clear your filters.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleClearPreferences()}
+                  className="mt-4 cursor-pointer rounded-lg bg-[#141413] px-4 py-2 text-xs font-medium text-white hover:bg-[#2C2C2A]"
+                >
+                  Clear preferences
+                </button>
               </div>
+            ) : (
+              <>
+                {recData && !loadingRecs && (
+                  <p className="mt-4 text-xs font-medium text-[#065F46]">
+                    {recData.recommendations.length} recommendations ready
+                    {recData.cacheHit ? ' (cached)' : ' (fresh from backend)'} · ranked by the hybrid engine.
+                  </p>
+                )}
+                <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                  {visibleRecommendations.map((item) => (
+                    <ProductCard
+                      key={item.product.id}
+                      product={item.product}
+                      source={recData?.isNewUser ? 'popular' : 'recommended'}
+                      explanation={item.explanation}
+                      score={item.score}
+                      breakdown={item.breakdown}
+                      isWishlisted={wishlistIds.has(item.product.id)}
+                      onSelect={handleSelectProduct}
+                      onToggleWishlist={handleToggleWishlist}
+                      onInteract={handleInteract}
+                    />
+                  ))}
+                </div>
+              </>
             )}
           </section>
 

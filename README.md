@@ -46,7 +46,9 @@ ai-recommendation-engine/
 │   ├── recommender.ts
 │   ├── storage.ts               # SQLite-integrated storage layer
 │   └── types.ts
-├── src/                         # React frontend
+├── src/
+│   ├── api/client.ts            # Single frontend API client (Day 11)
+│   └── ...                      # React components / pages
 ├── .env.example
 ├── server.ts                    # Express API + Vite dev server
 ├── package.json
@@ -85,8 +87,11 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-Important Day 9 variable:
-- `DATABASE_PATH=./data/recommendations.db`
+Important variables:
+- `DATABASE_PATH=./data/recommendations.db` — SQLite file (Day 9)
+- `VITE_API_BASE_URL=` — optional frontend API base URL (Day 11)
+
+Leave `VITE_API_BASE_URL` empty for the default combined setup: Express serves the built frontend and REST API on the same origin (`http://localhost:3000`). Set it to `http://localhost:3000` only when the frontend is served from a different port/origin.
 
 ### 5. Run the application
 
@@ -236,6 +241,70 @@ curl -X POST http://localhost:3000/api/recommendations -H "Content-Type: applica
   -d "{\"user_id\":\"alex_chen\",\"k\":3}"
 ```
 
+## Day 11 — End-to-End Integration and Preference Workflow
+
+Day 11 connects the existing React storefront, Express API, and SQLite database into one working application without redesigning or replacing the existing UI. `npm run dev` starts the Vite middleware, REST API, and seeded database together; open `http://localhost:3000`.
+
+### Centralized API client
+
+All frontend network calls go through [`src/api/client.ts`](src/api/client.ts). The base URL is read from `VITE_API_BASE_URL`, with a same-origin fallback for the combined Express setup. Components no longer hardcode `/api/...` URLs. `ApiError` turns HTTP errors and backend-unavailable failures into consistent UI error messages.
+
+### End-to-end API workflow
+
+1. **Bootstrap the storefront**
+   - `GET /api/users` loads selectable personas.
+   - `GET /api/products?category=...&search=...` loads the catalogue/category filter.
+   - `POST /api/recommendations` loads personalized items.
+   - `GET /api/feed/:userId` loads popular, recently viewed, and similar-discovery sections.
+   - `GET /api/health` and `GET /api/analytics?k=4` power the footer status and dashboard.
+2. **Set preferences and get recommendations**
+   - The recommendation form submits `categories`, `interests`, `maxPrice`, `minRating`, and `excludeInteracted`.
+   - Backend validates input, filters the candidate pool, reranks by interest overlap, and returns `appliedFilters` plus `matchedPreferences`.
+   - Duplicate submissions are disabled, retry is available, loading shows skeleton cards, and an empty result shows `No recommendations found. Try changing your preferences.`
+3. **Explore a product**
+   - Clicking a product opens the existing detail modal.
+   - `GET /api/recommendations/similar/:productId?k=3` loads similar items.
+4. **Personalize from interactions**
+   - Views, likes, add-to-cart, purchases, and ratings call `POST /api/interactions`.
+   - History is read with `GET /api/interactions/:userId` and reset with `DELETE /api/interactions/:userId`.
+   - Recommendations and feed refresh after interactions so SQLite changes are reflected immediately.
+5. **Ask the assistant**
+   - `POST /api/assistant` sends the current message, user, and recent chat history through the same API client.
+
+Every endpoint above already exists in `server.ts`; Day 11 wires them together rather than inventing new routes.
+
+### Preference request example
+
+```bash
+curl -X POST http://localhost:3000/api/recommendations \
+  -H "Content-Type: application/json" \
+  -d "{\"user_id\":\"alex_chen\",\"k\":6,\"categories\":[\"Audio\"],\"interests\":[\"wireless\"],\"maxPrice\":20000,\"minRating\":4.5,\"excludeInteracted\":true}"
+```
+
+Invalid input (wrong types, too many/too-short interests, out-of-range numbers) returns HTTP 400 with a JSON `error` message.
+
+### Day 11 verification
+
+```bash
+npm run lint
+npm run build
+npm run dev
+```
+
+In a second terminal:
+
+```bash
+curl http://localhost:3000/api/health
+curl -X POST http://localhost:3000/api/recommendations -H "Content-Type: application/json" \
+  -d "{\"user_id\":\"alex_chen\",\"k\":3,\"categories\":[\"Audio\"]}"
+curl -X OPTIONS http://localhost:3000/api/recommendations \
+  -H "Origin: http://localhost:5173" \
+  -H "Access-Control-Request-Method: POST" \
+  -H "Access-Control-Request-Headers: content-type" -i
+```
+
+The CORS preflight should return `204` with `Access-Control-Allow-Origin: *`, the expected methods, and `Content-Type, Authorization` in `Access-Control-Allow-Headers`.
+
 ## Phase 8 – Wishlist / Favorites System
 
 The wishlist is fully integrated into the existing storefront. A heart action appears on every product card and inside the product detail modal. Clicking it saves/removes products, updates the navbar count, and persists in `localStorage` (`ai-recommendation-wishlist`). Saving a product also records a `like` interaction for personalization.
@@ -247,7 +316,7 @@ A floating chat assistant is available in the storefront. It supports session ch
 ## Future Improvements
 
 - Improve recommendation accuracy.
-- Add user preference management.
+- Expand user preference management (saved profiles, multi-select categories, richer filters).
 - Integrate additional datasets.
 - Enhance the user interface.
 - Deploy the application for public access.

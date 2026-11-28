@@ -22,6 +22,7 @@ import {
   AssistantChatMessage,
   InteractionSource,
   InteractionType,
+  Product,
   RecommendationsResponse,
 } from './server/types.ts';
 import {
@@ -102,6 +103,9 @@ function parseOptionalNumber(
   max: number,
 ): number | null {
   if (value == null || value === '') return null;
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    throw new HttpError(400, `${field} must be a number.`);
+  }
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
     throw new HttpError(400, `${field} must be a number between ${min} and ${max}.`);
@@ -268,13 +272,95 @@ function handleDeleteItem(req: Request, res: Response): void {
   }
 }
 
+type RecommendationPreferences = {
+  categories: string[];
+  interests: string[];
+  maxPrice: number | null;
+  minRating: number | null;
+  excludeInteracted: boolean;
+};
+
+function parseStringArray(value: unknown, field: string): string[] {
+  if (value == null || value === '') return [];
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, `${field} must be an array of strings.`);
+  }
+
+  const result: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      throw new HttpError(400, `${field} must contain only strings.`);
+    }
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    if (trimmed.length < 2 || trimmed.length > 40) {
+      throw new HttpError(400, `Each ${field} entry must be between 2 and 40 characters.`);
+    }
+    if (result.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())) continue;
+    result.push(trimmed);
+    if (result.length > 8) {
+      throw new HttpError(400, `${field} may contain at most 8 entries.`);
+    }
+  }
+  return result;
+}
+
+function parseRecommendationPreferences(source: Record<string, unknown>): RecommendationPreferences {
+  const rawExclude = source.excludeInteracted;
+  if (
+    rawExclude != null &&
+    typeof rawExclude !== 'boolean' &&
+    rawExclude !== 'true' &&
+    rawExclude !== 'false'
+  ) {
+    throw new HttpError(400, 'excludeInteracted must be a boolean.');
+  }
+
+  return {
+    categories: parseStringArray(source.categories, 'categories'),
+    interests: parseStringArray(source.interests ?? source.keywords, 'interests'),
+    maxPrice: parseOptionalNumber(source.maxPrice, 'maxPrice', 0, 1_000_000),
+    minRating: parseOptionalNumber(source.minRating, 'minRating', 0, 5),
+    excludeInteracted: rawExclude === true || rawExclude === 'true',
+  };
+}
+
+function interestOverlapScore(interests: string[], product: Product): number {
+  if (interests.length === 0) return 0;
+
+  const text = `${product.name} ${product.category} ${product.description} ${product.tags.join(' ')} ${product.specs.join(' ')}`.toLowerCase();
+  let score = 0;
+
+  for (const interest of interests) {
+    const normalized = interest.toLowerCase();
+    if (text.includes(normalized)) {
+      score += 1;
+      continue;
+    }
+    const words = normalized.split(/\s+/).filter((word) => word.length > 2);
+    if (words.length > 0 && words.some((word) => text.includes(word))) {
+      score += 0.5;
+    }
+  }
+
+  return Math.min(1, score / interests.length);
+}
+
 function handleCreateRecommendations(req: Request, res: Response): void {
   try {
     const source = requireObjectBody(req.body ?? {});
     const userId = pickString(source, 'user_id', 'userId') || 'guest_new_user';
     const rawK = source.k ?? source.limit ?? 6;
     const k = parseOptionalNumber(rawK, 'k', 1, 12) ?? 6;
-    const cacheKey = `recs:${userId}:k=${k}`;
+    const preferences = parseRecommendationPreferences(source);
+    const preferenceKey = JSON.stringify([
+      preferences.categories,
+      preferences.interests,
+      preferences.maxPrice,
+      preferences.minRating,
+      preferences.excludeInteracted,
+    ]);
+    const cacheKey = `recs:${userId}:k=${k}:${preferenceKey}`;
     const cached = recommendationCache.get<Omit<RecommendationsResponse, 'cacheHit'>>(cacheKey);
 
     if (cached) {
@@ -284,10 +370,71 @@ function handleCreateRecommendations(req: Request, res: Response): void {
     }
 
     const recommender = new HybridRecommender(getAllProducts());
-    const result = recommender.recommendForUser(userId, getAllInteractions(), k, false);
-    recommendationCache.set(cacheKey, result);
-    incrementRecommendationMetrics(result.recommendations.length);
-    res.json({ ...result, cacheHit: false });
+    const base = recommender.recommendForUser(
+      userId,
+      getAllInteractions(),
+      Math.min(50, Math.max(k * 3, 12)),
+      preferences.excludeInteracted,
+    );
+
+    let recommendations = base.recommendations.filter((item) => {
+      if (
+        preferences.categories.length > 0 &&
+        !preferences.categories.some(
+          (category) => category.toLowerCase() === item.product.category.toLowerCase(),
+        )
+      ) {
+        return false;
+      }
+      if (preferences.maxPrice != null && item.product.price > preferences.maxPrice) return false;
+      if (preferences.minRating != null && item.product.rating < preferences.minRating) return false;
+      return true;
+    });
+
+    const interestScores = new Map<string, number>();
+    if (preferences.interests.length > 0) {
+      for (const item of recommendations) {
+        interestScores.set(item.product.id, interestOverlapScore(preferences.interests, item.product));
+      }
+      recommendations = recommendations
+        .map((item) => {
+          const overlap = interestScores.get(item.product.id) ?? 0;
+          const score = Number(Math.min(1, item.score + 0.25 * overlap).toFixed(4));
+          const interestText = preferences.interests
+            .filter((interest) =>
+              `${item.product.name} ${item.product.category} ${item.product.description} ${item.product.tags.join(' ')}`
+                .toLowerCase()
+                .includes(interest.toLowerCase()),
+            )
+            .slice(0, 2)
+            .join(' and ');
+
+          return {
+            ...item,
+            score,
+            explanation:
+              overlap > 0 && interestText
+                ? `${item.explanation} Matches your interest in ${interestText}.`
+                : item.explanation,
+            breakdown: { ...item.breakdown, finalScore: score },
+          };
+        })
+        .sort((a, b) => b.score - a.score);
+    }
+
+    const matchedPreferences = [...interestScores.values()].filter((score) => score > 0).length;
+    recommendations = recommendations.slice(0, k);
+
+    const payload: Omit<RecommendationsResponse, 'cacheHit'> = {
+      ...base,
+      recommendations,
+      appliedFilters: preferences,
+      matchedPreferences,
+    };
+
+    recommendationCache.set(cacheKey, payload);
+    incrementRecommendationMetrics(recommendations.length);
+    res.json({ ...payload, cacheHit: false });
   } catch (error) {
     respondToError(res, error, 'Failed to generate recommendations.');
   }
@@ -659,7 +806,7 @@ async function startServer() {
   <div class="endpoint"><span class="method delete">DELETE</span><code>/api/items/{id}</code> — Delete item (FK cascade removes its interactions)</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/products">/api/products?q=&category=&sort=</a></code> — Searchable catalog backed by SQLite items</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/products/prod-audio-01">/api/products/{product_id}</a></code> — Single product details</div>
-  <div class="endpoint"><span class="method post">POST</span><code>/api/recommendations</code> — Day 10 recommendations. Body: <code>{"user_id":"alex_chen","k":6}</code></div>
+  <div class="endpoint"><span class="method post">POST</span><code>/api/recommendations</code> — Hybrid recommendations with optional preferences. Body: <code>{"user_id":"alex_chen","k":6,"categories":["Audio"],"interests":["wireless"],"maxPrice":20000,"minRating":4.5,"excludeInteracted":true}</code></div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/recommendations/alex_chen">/api/recommendations/{user_id}</a></code> — Hybrid personalized recommendations (or popular fallback for new users)</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/recommendations/similar/prod-audio-01">/api/recommendations/similar/{product_id}</a></code> — Vector cosine similar items</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/recommendations/popular">/api/recommendations/popular</a></code> — Popular & top-rated fallback items</div>

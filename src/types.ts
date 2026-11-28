@@ -40,6 +40,74 @@ export interface RecommendationItem {
   breakdown: ScoreBreakdown;
 }
 
+export interface Interaction {
+  id: string;
+  userId: string;
+  productId: string;
+  interactionType: InteractionType;
+  source: InteractionSource;
+  timestamp: string;
+  rating?: number | null;
+}
+
+export interface InteractionInput {
+  user_id: string;
+  product_id: string;
+  interaction_type: InteractionType;
+  source?: InteractionSource;
+  rating?: number;
+}
+
+export interface RecommendationPreferences {
+  categories: string[];
+  interests: string[];
+  maxPrice: number | null;
+  minRating: number | null;
+  excludeInteracted: boolean;
+}
+
+export interface RecommendationRequest extends Partial<RecommendationPreferences> {
+  user_id: string;
+  k?: number;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  api?: string;
+  database: {
+    connected: boolean;
+    users?: number;
+    items?: number;
+    interactions?: number;
+    path?: string;
+  };
+  cache?: { hits: number; misses: number; hitRate: number; size: number };
+  error?: string;
+}
+
+export interface ProductsResponse {
+  total: number;
+  categories: string[];
+  products: Product[];
+}
+
+export interface UsersResponse {
+  users: UserPersona[];
+}
+
+export interface InteractionsResponse {
+  userId: string;
+  total: number;
+  interactions: Interaction[];
+}
+
+export interface SimilarRecommendationsResponse {
+  productId: string;
+  cacheHit: boolean;
+  recommendations: RecommendationItem[];
+}
+
 export interface RecommendationsResponse {
   userId: string;
   isNewUser: boolean;
@@ -47,6 +115,8 @@ export interface RecommendationsResponse {
   algorithm: string;
   formulaDescription: string;
   recommendations: RecommendationItem[];
+  appliedFilters?: RecommendationPreferences | null;
+  matchedPreferences?: number;
 }
 
 export interface FeedResponse {

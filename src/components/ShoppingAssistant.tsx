@@ -11,7 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { AssistantChatMessage, AssistantResponse, Product } from '../types.ts';
+import { api } from '../api/client.ts';
+import { AssistantChatMessage, Product } from '../types.ts';
 import { formatINR } from '../utils/currency.ts';
 
 const WELCOME_MESSAGE: AssistantChatMessage = {
@@ -201,17 +202,11 @@ export function ShoppingAssistant({
     setSending(true);
 
     try {
-      const res = await fetch('/api/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: trimmed,
-          userId,
-          history: next.slice(-8).map(({ role, content }) => ({ role, content })),
-        }),
+      const data = await api.postAssistant({
+        message: trimmed,
+        userId,
+        history: next.slice(-8).map(({ role, content }) => ({ role, content })),
       });
-      const data: Partial<AssistantResponse> & { error?: string } = await res.json();
-      if (!res.ok) throw new Error(data.error ?? `Request failed (HTTP ${res.status})`);
 
       setMessages((prev) => [
         ...prev,
