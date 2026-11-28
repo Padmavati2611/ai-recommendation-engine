@@ -1,7 +1,9 @@
+import dotenv from 'dotenv';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { computeAnalyticsSummary } from './server/analytics.ts';
+import { handleAssistantMessage } from './server/assistant.ts';
 import { recommendationCache } from './server/cache.ts';
 import { HybridRecommender } from './server/recommender.ts';
 import {
@@ -14,7 +16,15 @@ import {
   recordInteraction,
   resetUserInteractions,
 } from './server/storage.ts';
-import { InteractionSource, InteractionType, RecommendationsResponse } from './server/types.ts';
+import {
+  AssistantChatMessage,
+  InteractionSource,
+  InteractionType,
+  RecommendationsResponse,
+} from './server/types.ts';
+
+dotenv.config({ path: '.env.local' });
+dotenv.config();
 
 const VALID_INTERACTION_TYPES = new Set<InteractionType>([
   'view',
@@ -267,7 +277,48 @@ async function startServer() {
     res.json(summary);
   });
 
-  // 11. Interactive API Documentation (/docs)
+  // 11. AI Shopping Assistant conversations
+  app.post('/api/assistant', async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const message = String(body.message ?? '').trim();
+
+      if (!message) {
+        res.status(400).json({ error: 'message is required.' });
+        return;
+      }
+      if (message.length > 1000) {
+        res.status(400).json({ error: 'message must be 1000 characters or fewer.' });
+        return;
+      }
+
+      const userId = String(body.userId ?? 'guest_new_user').trim().slice(0, 80) || 'guest_new_user';
+      const rawHistory: unknown = body.history;
+      const history: AssistantChatMessage[] = Array.isArray(rawHistory)
+        ? (rawHistory as unknown[])
+            .filter((item: unknown): item is AssistantChatMessage => {
+              if (!item || typeof item !== 'object') return false;
+              const candidate = item as Partial<AssistantChatMessage>;
+              return (
+                (candidate.role === 'user' || candidate.role === 'assistant') &&
+                typeof candidate.content === 'string'
+              );
+            })
+            .slice(-8)
+            .map((item) => ({ role: item.role, content: item.content.slice(0, 600) }))
+        : [];
+
+      const result = await handleAssistantMessage({ message, userId, history });
+      res.json(result);
+    } catch (err) {
+      console.error('Shopping assistant endpoint error:', err);
+      res.status(500).json({
+        error: 'Shopping assistant is unavailable right now. Please retry.',
+      });
+    }
+  });
+
+  // 12. Interactive API Documentation (/docs)
   app.get('/docs', (_req, res) => {
     res.type('html').send(`<!doctype html>
 <html lang="en">
@@ -299,7 +350,8 @@ async function startServer() {
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/recommendations/popular">/api/recommendations/popular</a></code> — Popular & top-rated fallback items</div>
   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/feed/alex_chen">/api/feed/{user_id}</a></code> — Personalized feed (Recommended, Popular, Recently Viewed, Similar)</div>
   <div class="endpoint"><span class="method post">POST</span><code>/api/interactions</code> — Track view, click, like, add_to_cart, or purchase</div>
-  <div class="endpoint"><span class="method get">GET</span><code><a href="/api/analytics">/api/analytics</a></code> — CTR, Precision@K, Recall@K, Catalog Coverage, and Category stats</div>
+   <div class="endpoint"><span class="method get">GET</span><code><a href="/api/analytics">/api/analytics</a></code> — CTR, Precision@K, Recall@K, Catalog Coverage, and Category stats</div>
+   <div class="endpoint"><span class="method post">POST</span><code>/api/assistant</code> — AI Shopping Assistant chat; secure server-side Gemini with catalog-engine fallback. Body: <code>{"message":"...","userId":"alex_chen","history":[]}</code></div>
 </body>
 </html>`);
   });

@@ -103,3 +103,26 @@ export interface CartItem {
   product: Product;
   quantity: number;
 }
+
+export type AssistantMode = 'ai' | 'catalog';
+
+export interface AssistantChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  products?: Product[];
+  mode?: AssistantMode;
+  notice?: string;
+}
+
+export interface AssistantResponse {
+  reply: string;
+  products: Product[];
+  mode: AssistantMode;
+  filters: {
+    maxPrice?: number;
+    minPrice?: number;
+    categories?: string[];
+    minRating?: number;
+  };
+  notice?: string;
+}

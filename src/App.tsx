@@ -1,10 +1,12 @@
-import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw, Search, User } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Heart, RotateCcw, Search, User } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard.tsx';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { Navbar } from './components/Navbar.tsx';
 import { ProductCard } from './components/ProductCard.tsx';
 import { ProductDetailModal } from './components/ProductDetailModal.tsx';
+import { ShoppingAssistant } from './components/ShoppingAssistant.tsx';
+import { Wishlist } from './components/Wishlist.tsx';
 import {
   AnalyticsSummary,
   CartItem,
@@ -18,6 +20,28 @@ import {
 import { formatINR } from './utils/currency.ts';
 
 const CATEGORIES = ['All', 'Audio', 'Workspace', 'Home & Living', 'Carry & Travel'] as const;
+const WISHLIST_STORAGE_KEY = 'ai-recommendation-wishlist';
+
+function loadWishlist(): Product[] {
+  try {
+    const saved = localStorage.getItem(WISHLIST_STORAGE_KEY);
+    if (!saved) return [];
+    const parsed: unknown = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    return parsed.filter((item): item is Product => {
+      if (!item || typeof item !== 'object' || typeof (item as Product).id !== 'string') {
+        return false;
+      }
+      const id = (item as Product).id;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  } catch {
+    return [];
+  }
+}
 
 export default function App() {
   const [activeView, setActiveView] = useState<'storefront' | 'analytics'>('storefront');
@@ -38,6 +62,7 @@ export default function App() {
 
   const [feedData, setFeedData] = useState<FeedResponse | null>(null);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [wishlist, setWishlist] = useState<Product[]>(loadWishlist);
 
   const [selectedProduct, setSelectedProduct] = useState<{
     product: Product;
@@ -62,6 +87,10 @@ export default function App() {
     const timer = window.setTimeout(() => setToastMessage(null), 2600);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
+
+  useEffect(() => {
+    localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
+  }, [wishlist]);
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -190,7 +219,7 @@ export default function App() {
             next.add(product.id);
             return next;
           });
-          showToast(`Liked ${product.name} — recommendations updated`);
+          showToast(`${product.name} saved to Wishlist — recommendations updated`);
         } else if (interactionType === 'add_to_cart') {
           setCart((prev) => {
             const existing = prev.find((i) => i.product.id === product.id);
@@ -215,6 +244,34 @@ export default function App() {
       }
     },
     [activeUserId, activeView, fetchAnalytics, fetchRecommendationsAndFeed, fetchUsers, showToast],
+  );
+
+  const handleToggleWishlist = useCallback(
+    (product: Product, source: InteractionSource) => {
+      const isSaved = wishlist.some((item) => item.id === product.id);
+
+      setWishlist((prev) => {
+        if (prev.some((item) => item.id === product.id)) {
+          return prev.filter((item) => item.id !== product.id);
+        }
+        return [...prev, product];
+      });
+
+      if (isSaved) {
+        showToast(`${product.name} removed from Wishlist`);
+      } else {
+        void handleInteract(product, 'like', source);
+      }
+    },
+    [handleInteract, showToast, wishlist],
+  );
+
+  const handleRemoveWishlist = useCallback(
+    (product: Product) => {
+      setWishlist((prev) => prev.filter((item) => item.id !== product.id));
+      showToast(`${product.name} removed from Wishlist`);
+    },
+    [showToast],
   );
 
   const handleSelectProduct = useCallback(
@@ -282,6 +339,7 @@ export default function App() {
   }, [recData, carouselOffset]);
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const wishlistIds = useMemo(() => new Set(wishlist.map((item) => item.id)), [wishlist]);
 
   return (
     <div id="top" className="min-h-screen bg-[#FAF9F6] text-[#141413]">
@@ -289,6 +347,7 @@ export default function App() {
         activeView={activeView}
         onNavigate={handleNavigate}
         cartCount={cartCount}
+        wishlistCount={wishlist.length}
         onOpenCart={() => setCartOpen(true)}
       />
 
@@ -303,7 +362,7 @@ export default function App() {
         <main>
           {/* Editorial Split Hero */}
           <section className="border-b border-[#E6E2DA] bg-white">
-            <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-stretch gap-8 px-6 py-10 lg:grid-cols-12 lg:py-12">
+            <div className="mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-8 px-6 py-10 lg:grid-cols-12 lg:py-12">
               <div className="flex flex-col justify-center lg:col-span-6">
                 <p className="text-xs font-medium tracking-wide text-[#9A3412]">
                   Atelier Curated · Intelligent Product Discovery
@@ -330,6 +389,14 @@ export default function App() {
                   >
                     View Evaluation Metrics
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('storefront', 'wishlist')}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E6E2DA] bg-white px-5 py-3 text-sm font-medium text-[#141413] transition-colors hover:border-[#141413] whitespace-nowrap"
+                  >
+                    <Heart className="h-4 w-4" aria-hidden="true" />
+                    Wishlist ({wishlist.length})
+                  </button>
                 </div>
               </div>
 
@@ -346,7 +413,7 @@ export default function App() {
 
           {/* Active User Persona Switcher Bar (Workspace Toolbar) */}
           <section className="border-b border-[#E6E2DA] bg-[#F2F0EB]/60">
-            <div className="mx-auto flex max-w-[1280px] flex-col gap-3 px-6 py-4 md:flex-row md:items-center md:justify-between">
+            <div className="mx-auto flex max-w-7xl flex-col gap-3 px-6 py-4 md:flex-row md:items-center md:justify-between">
               <div className="flex items-center gap-2.5 text-sm">
                 <User className="h-4 w-4 text-[#9A3412] shrink-0" aria-hidden="true" />
                 <span className="font-medium text-[#141413]">Active Shopper Profile:</span>
@@ -392,7 +459,7 @@ export default function App() {
           </section>
 
           {/* Recommended for You Carousel */}
-          <section id="for-you" className="mx-auto max-w-[1280px] px-6 py-12">
+          <section id="for-you" className="mx-auto max-w-7xl px-6 py-12">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h2 className="font-display text-2xl font-semibold tracking-tight text-[#141413] sm:text-3xl">
@@ -451,8 +518,9 @@ export default function App() {
                     explanation={item.explanation}
                     score={item.score}
                     breakdown={item.breakdown}
-                    isLiked={likedIds.has(item.product.id)}
+                    isWishlisted={wishlistIds.has(item.product.id)}
                     onSelect={handleSelectProduct}
+                    onToggleWishlist={handleToggleWishlist}
                     onInteract={handleInteract}
                   />
                 ))}
@@ -462,7 +530,7 @@ export default function App() {
 
           {/* Interactive Product Catalog */}
           <section id="catalog" className="border-t border-[#E6E2DA] bg-white">
-            <div className="mx-auto max-w-[1280px] px-6 py-12">
+            <div className="mx-auto max-w-7xl px-6 py-12">
               <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
                 <div>
                   <h2 className="font-display text-2xl font-semibold tracking-tight text-[#141413] sm:text-3xl">
@@ -474,7 +542,7 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="relative min-w-[220px] flex-1 sm:flex-initial">
+                  <div className="relative min-w-55 flex-1 sm:flex-initial">
                     <Search
                       className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C]"
                       aria-hidden="true"
@@ -557,8 +625,9 @@ export default function App() {
                       key={product.id}
                       product={product}
                       source="catalog"
-                      isLiked={likedIds.has(product.id)}
+                      isWishlisted={wishlistIds.has(product.id)}
                       onSelect={handleSelectProduct}
+                      onToggleWishlist={handleToggleWishlist}
                       onInteract={handleInteract}
                     />
                   ))}
@@ -569,7 +638,7 @@ export default function App() {
 
           {/* Personalized Feed Section */}
           <section id="feed" className="border-t border-[#E6E2DA] bg-[#FAF9F6]">
-            <div className="mx-auto max-w-[1280px] px-6 py-12">
+            <div className="mx-auto max-w-7xl px-6 py-12">
               <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E6E2DA] pb-5">
                 <div>
                   <h2 className="font-display text-2xl font-semibold tracking-tight text-[#141413] sm:text-3xl">
@@ -695,11 +764,21 @@ export default function App() {
               )}
             </div>
           </section>
+
+          {/* Phase 8 - Wishlist Feature */}
+          <section id="wishlist" className="border-t border-[#E6E2DA] bg-white">
+            <Wishlist
+              products={wishlist}
+              onRemove={handleRemoveWishlist}
+              onSelect={(product) => handleSelectProduct(product, 'catalog')}
+              onExplore={() => handleNavigate('storefront', 'catalog')}
+            />
+          </section>
         </main>
       )}
 
       <footer className="border-t border-[#E6E2DA] bg-white">
-        <div className="mx-auto flex max-w-[1280px] flex-col items-start justify-between gap-4 px-6 py-8 text-xs text-[#78716C] sm:flex-row sm:items-center">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-6 py-8 text-xs text-[#78716C] sm:flex-row sm:items-center">
           <span>Atelier Curated — AI Recommendation Engine</span>
           <div className="flex items-center gap-6">
             <button
@@ -722,9 +801,12 @@ export default function App() {
       <ProductDetailModal
         product={selectedProduct?.product ?? null}
         source={selectedProduct?.source ?? 'catalog'}
-        isLiked={selectedProduct ? likedIds.has(selectedProduct.product.id) : false}
+        isWishlisted={selectedProduct ? wishlistIds.has(selectedProduct.product.id) : false}
         onClose={() => setSelectedProduct(null)}
         onSelectSimilar={(prod) => handleSelectProduct(prod, 'similar')}
+        onToggleWishlist={(product) =>
+          handleToggleWishlist(product, selectedProduct?.source ?? 'catalog')
+        }
         onInteract={handleInteract}
       />
 
@@ -747,6 +829,16 @@ export default function App() {
           setCart((prev) => prev.filter((item) => item.product.id !== productId));
         }}
         onCheckout={handleCheckout}
+      />
+
+      <ShoppingAssistant
+        userId={activeUserId}
+        isWishlisted={(productId) => wishlistIds.has(productId)}
+        onViewProduct={(product) => handleSelectProduct(product, 'recommended')}
+        onAddToCart={(product) => {
+          void handleInteract(product, 'add_to_cart', 'recommended');
+        }}
+        onToggleWishlist={(product) => handleToggleWishlist(product, 'recommended')}
       />
 
       {toastMessage && (

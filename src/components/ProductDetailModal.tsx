@@ -6,9 +6,10 @@ import { formatINR } from '../utils/currency.ts';
 interface ProductDetailModalProps {
   product: Product | null;
   source: InteractionSource;
-  isLiked: boolean;
+  isWishlisted: boolean;
   onClose: () => void;
   onSelectSimilar: (product: Product) => void;
+  onToggleWishlist: (product: Product) => void;
   onInteract: (
     product: Product,
     type: InteractionType,
@@ -19,9 +20,10 @@ interface ProductDetailModalProps {
 export function ProductDetailModal({
   product,
   source,
-  isLiked,
+  isWishlisted,
   onClose,
   onSelectSimilar,
+  onToggleWishlist,
   onInteract,
 }: ProductDetailModalProps) {
   const [similar, setSimilar] = useState<RecommendationItem[]>([]);
@@ -66,7 +68,7 @@ export function ProductDetailModal({
         </button>
 
         <div className="grid grid-cols-1 md:grid-cols-2">
-          <div className="aspect-[4/3] md:aspect-auto bg-[#F2F0EB]">
+          <div className="aspect-4/3 md:aspect-auto bg-[#F2F0EB]">
             <img
               src={product.image}
               alt={product.name}
@@ -146,17 +148,23 @@ export function ProductDetailModal({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    void onInteract(product, 'like', source);
-                  }}
-                  aria-label="Toggle like"
-                  className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border ${
-                    isLiked
-                      ? 'border-[#9A3412] bg-[#9A3412] text-white'
+                  onClick={() => onToggleWishlist(product)}
+                  aria-label={
+                    isWishlisted
+                      ? `Remove ${product.name} from wishlist`
+                      : `Add ${product.name} to wishlist`
+                  }
+                  aria-pressed={isWishlisted}
+                  className={`inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] ${
+                    isWishlisted
+                      ? 'border-[#9A3412] bg-[#9A3412] text-white hover:bg-[#7C2D12]'
                       : 'border-[#E6E2DA] bg-white text-[#141413] hover:border-[#141413]'
                   }`}
                 >
-                  <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
+                  <Heart className={`h-4 w-4 ${isWishlisted ? 'fill-current' : ''}`} />
+                  <span className="hidden sm:inline">
+                    {isWishlisted ? 'Saved' : 'Save to Wishlist'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -188,7 +196,7 @@ export function ProductDetailModal({
                   onClick={() => onSelectSimilar(item.product)}
                   className="flex cursor-pointer flex-col rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] p-3 text-left transition-colors hover:border-[#141413]"
                 >
-                  <div className="aspect-[4/3] w-full overflow-hidden rounded-md bg-[#F2F0EB]">
+                  <div className="aspect-4/3 w-full overflow-hidden rounded-md bg-[#F2F0EB]">
                     <img
                       src={item.product.image}
                       alt={item.product.name}

@@ -109,3 +109,45 @@ export interface AnalyticsSummary {
     timestamp: string;
   }>;
 }
+
+export type AssistantRole = 'user' | 'assistant';
+
+export interface AssistantChatMessage {
+  role: AssistantRole;
+  content: string;
+}
+
+export interface AssistantProduct {
+  id: string;
+  name: string;
+  category: Product['category'];
+  price: number;
+  rating: number;
+  reviewCount: number;
+  description: string;
+  image: string;
+  stockStatus: Product['stockStatus'];
+}
+
+export type AssistantIntent = 'recommend' | 'compare' | 'interests' | 'general';
+
+export interface AssistantFilters {
+  intent: AssistantIntent;
+  maxPrice?: number;
+  minPrice?: number;
+  categories: Product['category'][];
+  minRating?: number;
+  studentFocus?: boolean;
+  unsupportedDomain?: string;
+  keywords: string[];
+}
+
+export type AssistantMode = 'ai' | 'catalog';
+
+export interface AssistantResponse {
+  reply: string;
+  products: AssistantProduct[];
+  mode: AssistantMode;
+  filters: Omit<AssistantFilters, 'keywords' | 'intent'>;
+  notice?: string;
+}

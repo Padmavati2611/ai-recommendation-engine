@@ -16,7 +16,7 @@ export function AnalyticsDashboard({
 }: AnalyticsDashboardProps) {
   if (loading && !analytics) {
     return (
-      <section className="mx-auto max-w-[1280px] px-6 py-10">
+      <section className="mx-auto max-w-7xl px-6 py-10">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="h-28 animate-pulse rounded-xl bg-[#F2F0EB]" />
@@ -28,7 +28,7 @@ export function AnalyticsDashboard({
 
   if (error) {
     return (
-      <section className="mx-auto max-w-[1280px] px-6 py-10">
+      <section className="mx-auto max-w-7xl px-6 py-10">
         <div className="rounded-xl border border-[#DC2626]/30 bg-white p-6 text-sm text-[#991B1B]">
           Failed to load analytics: {error}
         </div>
@@ -44,7 +44,7 @@ export function AnalyticsDashboard({
   );
 
   return (
-    <section className="mx-auto max-w-[1280px] px-6 py-10">
+    <section className="mx-auto max-w-7xl px-6 py-10">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E6E2DA] pb-6">
         <div>
           <h1 className="font-display text-3xl font-semibold tracking-tight text-[#141413]">
