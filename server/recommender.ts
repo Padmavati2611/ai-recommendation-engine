@@ -1,4 +1,5 @@
 import {
+  FeedbackItem,
   FeedResponse,
   Interaction,
   InteractionType,
@@ -15,6 +16,36 @@ const INTERACTION_WEIGHTS: Record<InteractionType, number> = {
   add_to_cart: 4.0,
   purchase: 5.5,
 };
+
+const MAX_FEEDBACK_ADJUSTMENT = 0.05;
+
+function getFeedbackAdjustmentMap(feedback: FeedbackItem[]): Map<string, number> {
+  const totals = new Map<string, { helpful: number; notHelpful: number }>();
+  for (const item of feedback) {
+    const entry = totals.get(item.productId) ?? { helpful: 0, notHelpful: 0 };
+    if (item.helpful) entry.helpful += 1;
+    else entry.notHelpful += 1;
+    totals.set(item.productId, entry);
+  }
+
+  const adjustments = new Map<string, number>();
+  for (const [productId, entry] of totals.entries()) {
+    const net = entry.helpful - entry.notHelpful;
+    const confidence = Math.min(1, (entry.helpful + entry.notHelpful) / 3);
+    const adjustment = Math.max(
+      -MAX_FEEDBACK_ADJUSTMENT,
+      Math.min(MAX_FEEDBACK_ADJUSTMENT, (net / Math.max(3, entry.helpful + entry.notHelpful)) * confidence),
+    );
+    adjustments.set(productId, Number(adjustment.toFixed(4)));
+  }
+  return adjustments;
+}
+
+function feedbackExplanation(adjustment: number): string {
+  if (adjustment > 0) return ' Slightly boosted by helpful recommendation feedback.';
+  if (adjustment < 0) return ' Slightly lowered by unhelpful recommendation feedback.';
+  return '';
+}
 
 function tokenize(text: string): string[] {
   return text
@@ -138,25 +169,34 @@ export class HybridRecommender {
   public getPopularRecommendations(
     interactions: Interaction[],
     limit = 6,
+    feedback: FeedbackItem[] = [],
   ): RecommendationItem[] {
     const popMap = this.getProductPopularityMap(interactions);
+    const adjustments = getFeedbackAdjustmentMap(feedback);
 
     return [...this.products]
-      .sort((a, b) => (popMap.get(b.id) ?? 0) - (popMap.get(a.id) ?? 0))
+      .sort(
+        (a, b) =>
+          (popMap.get(b.id) ?? 0) + (adjustments.get(b.id) ?? 0) -
+          ((popMap.get(a.id) ?? 0) + (adjustments.get(a.id) ?? 0)),
+      )
       .slice(0, limit)
       .map((product) => {
         const pop = popMap.get(product.id) ?? product.popularityScore;
+        const adjustment = adjustments.get(product.id) ?? 0;
+        const score = roundScore(Math.max(0, Math.min(1, pop + adjustment)));
         return {
           product,
-          score: roundScore(pop),
-          explanation: `Top-rated in ${product.category} (${product.rating.toFixed(1)}★ from ${product.reviewCount} reviews).`,
+          score,
+          explanation: `Top-rated in ${product.category} (${product.rating.toFixed(1)}★ from ${product.reviewCount} reviews).${feedbackExplanation(adjustment)}`,
           strategy: 'cold_start',
           breakdown: {
             contentScore: 0,
             semanticScore: 0,
             collaborativeScore: 0,
             popularityScore: roundScore(pop),
-            finalScore: roundScore(pop),
+            feedbackAdjustment: roundScore(adjustment),
+            finalScore: score,
           },
         };
       });
@@ -166,12 +206,14 @@ export class HybridRecommender {
     targetProductId: string,
     interactions: Interaction[],
     limit = 4,
+    feedback: FeedbackItem[] = [],
   ): RecommendationItem[] {
     const target = this.products.find((p) => p.id === targetProductId);
     if (!target) return [];
 
     const targetTfIdf = this.tfidfVectors.get(target.id) ?? new Map<string, number>();
     const popMap = this.getProductPopularityMap(interactions);
+    const adjustments = getFeedbackAdjustmentMap(feedback);
 
     return this.products
       .filter((candidate) => candidate.id !== target.id)
@@ -180,16 +222,18 @@ export class HybridRecommender {
         const contentScore = cosineSparse(targetTfIdf, candTfIdf);
         const semanticScore = cosineDense(target.semanticVector, candidate.semanticVector);
         const popularityScore = popMap.get(candidate.id) ?? candidate.popularityScore;
-        const finalScore = 0.45 * contentScore + 0.45 * semanticScore + 0.1 * popularityScore;
+        const adjustment = adjustments.get(candidate.id) ?? 0;
+        const rawFinal = 0.45 * contentScore + 0.45 * semanticScore + 0.1 * popularityScore;
+        const finalScore = roundScore(Math.max(0, Math.min(1, rawFinal + adjustment)));
 
         const sameCategory = candidate.category === target.category;
-        const explanation = sameCategory
+        const explanation = `${sameCategory
           ? `Similar ${candidate.category} craftsmanship and design specs to ${target.name}.`
-          : `Shares minimalist materials and semantic utility with ${target.name}.`;
+          : `Shares minimalist materials and semantic utility with ${target.name}.`}${feedbackExplanation(adjustment)}`;
 
         return {
           product: candidate,
-          score: roundScore(finalScore),
+          score: finalScore,
           explanation,
           strategy: 'similar' as const,
           breakdown: {
@@ -197,7 +241,8 @@ export class HybridRecommender {
             semanticScore: roundScore(semanticScore),
             collaborativeScore: 0,
             popularityScore: roundScore(popularityScore),
-            finalScore: roundScore(finalScore),
+            feedbackAdjustment: roundScore(adjustment),
+            finalScore,
           },
         };
       })
@@ -210,21 +255,27 @@ export class HybridRecommender {
     allInteractions: Interaction[],
     limit = 6,
     excludeInteracted = false,
+    feedback: FeedbackItem[] = [],
   ): Omit<RecommendationsResponse, 'cacheHit'> {
     const userInteractions = allInteractions
       .filter((i) => i.userId === userId)
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
     const popMap = this.getProductPopularityMap(allInteractions);
+    const adjustments = getFeedbackAdjustmentMap(feedback);
 
     // Cold-start fallback for new users with 0 interactions
     if (userInteractions.length === 0) {
-      const popular = this.getPopularRecommendations(allInteractions, limit);
+      const popular = this.getPopularRecommendations(allInteractions, limit, feedback);
       return {
         userId,
         isNewUser: true,
-        algorithm: 'Popularity & Rating Cold-Start Fallback',
-        formulaDescription: 'Score = 0.55 × Baseline Popularity + 0.25 × Live Engagement + 0.20 × Rating',
+        algorithm: feedback.length > 0
+          ? 'Popularity & Rating Cold-Start Fallback + Feedback Signal'
+          : 'Popularity & Rating Cold-Start Fallback',
+        formulaDescription: feedback.length > 0
+          ? 'Score = 0.55 × Baseline Popularity + 0.25 × Live Engagement + 0.20 × Rating, then a feedback adjustment capped at ±0.05'
+          : 'Score = 0.55 × Baseline Popularity + 0.25 × Live Engagement + 0.20 × Rating',
         recommendations: popular,
       };
     }
@@ -332,14 +383,16 @@ export class HybridRecommender {
         );
         const discoveryPenalty = alreadyPurchased ? 0.65 : 1.0;
 
+        const adjustment = adjustments.get(product.id) ?? 0;
         const rawFinal =
           (0.35 * contentScore +
             0.3 * semanticScore +
             0.25 * collaborativeScore +
             0.1 * popularityScore) *
-          discoveryPenalty;
+            discoveryPenalty +
+          adjustment;
 
-        const finalScore = roundScore(rawFinal);
+        const finalScore = roundScore(Math.max(0, Math.min(1, rawFinal)));
 
         // Find the most similar item the user interacted with for transparent explanation
         let bestAnchor: Product | undefined = latestProduct;
@@ -369,6 +422,7 @@ export class HybridRecommender {
         } else {
           explanation = `Matches your semantic preference profile (${Math.round(semanticScore * 100)}% vector match).`;
         }
+        explanation = `${explanation}${feedbackExplanation(adjustment)}`;
 
         return {
           product,
@@ -380,6 +434,7 @@ export class HybridRecommender {
             semanticScore: roundScore(semanticScore),
             collaborativeScore: roundScore(collaborativeScore),
             popularityScore: roundScore(popularityScore),
+            feedbackAdjustment: roundScore(adjustment),
             finalScore,
           },
         };
@@ -390,16 +445,23 @@ export class HybridRecommender {
     return {
       userId,
       isNewUser: false,
-      algorithm: 'Hybrid AI Engine (TF-IDF + Semantic Vector + Collaborative + Popularity)',
-      formulaDescription:
-        'Score = 0.35 × Content TF-IDF + 0.30 × Semantic Cosine + 0.25 × Collaborative + 0.10 × Popularity',
+      algorithm: feedback.length > 0
+        ? 'Hybrid AI Engine (TF-IDF + Semantic Vector + Collaborative + Popularity + Feedback)'
+        : 'Hybrid AI Engine (TF-IDF + Semantic Vector + Collaborative + Popularity)',
+      formulaDescription: feedback.length > 0
+        ? 'Score = 0.35 × Content TF-IDF + 0.30 × Semantic Cosine + 0.25 × Collaborative + 0.10 × Popularity, plus a feedback adjustment capped at ±0.05'
+        : 'Score = 0.35 × Content TF-IDF + 0.30 × Semantic Cosine + 0.25 × Collaborative + 0.10 × Popularity',
       recommendations: scored,
     };
   }
 
-  public buildFeed(userId: string, allInteractions: Interaction[]): FeedResponse {
-    const recResult = this.recommendForUser(userId, allInteractions, 4);
-    const popular = this.getPopularRecommendations(allInteractions, 4);
+  public buildFeed(
+    userId: string,
+    allInteractions: Interaction[],
+    feedback: FeedbackItem[] = [],
+  ): FeedResponse {
+    const recResult = this.recommendForUser(userId, allInteractions, 4, false, feedback);
+    const popular = this.getPopularRecommendations(allInteractions, 4, feedback);
 
     const userHistory = allInteractions
       .filter((i) => i.userId === userId)
@@ -419,7 +481,7 @@ export class HybridRecommender {
 
     const anchorProduct = recentlyViewed[0] ?? popular[0]?.product ?? null;
     const similarItems = anchorProduct
-      ? this.getSimilarProducts(anchorProduct.id, allInteractions, 3)
+      ? this.getSimilarProducts(anchorProduct.id, allInteractions, 3, feedback)
       : [];
 
     return {
