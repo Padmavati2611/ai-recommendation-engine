@@ -233,7 +233,10 @@ function inferFilters(message: string): AssistantFilters {
 
   return {
     intent,
-    maxPrice: studentFocus && budget.maxPrice === undefined ? 20000 : budget.maxPrice,
+    maxPrice:
+      studentFocus && budget.maxPrice === undefined && budget.minPrice === undefined
+        ? 20000
+        : budget.maxPrice,
     minPrice: budget.minPrice,
     categories,
     minRating,

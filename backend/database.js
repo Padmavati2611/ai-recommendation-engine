@@ -366,6 +366,21 @@ export function getRecommendationFeedbackByUserAndItem(userId, itemId) {
   );
 }
 
+export function getRecommendationFeedbackByUserId(userId) {
+  return getDb()
+    .prepare(
+      `
+    SELECT f.*, u.legacy_id AS user_legacy_id, it.legacy_id AS item_legacy_id
+    FROM recommendation_feedback f
+    JOIN users u ON u.id = f.user_id
+    JOIN items it ON it.id = f.item_id
+    WHERE f.user_id = ?
+    ORDER BY datetime(f.created_at) DESC, f.id DESC
+  `,
+    )
+    .all(Number(userId));
+}
+
 export function getAllRecommendationFeedback() {
   return getDb()
     .prepare(

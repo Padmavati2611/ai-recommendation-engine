@@ -1,6 +1,15 @@
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import {
+  Heart,
+  LayoutGrid,
+  MessageCircle,
+  RefreshCw,
+  ShoppingBag,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react';
 import { FeedbackDashboard } from './FeedbackDashboard.tsx';
-import { AnalyticsSummary, FeedbackStats } from '../types.ts';
+import { EmptyState, ErrorPanel, SectionHeading, SkeletonGrid } from './ui.tsx';
+import type { AnalyticsSummary, FeedbackStats } from '../types.ts';
 
 interface AnalyticsDashboardProps {
   analytics: AnalyticsSummary | null;
@@ -11,6 +20,9 @@ interface AnalyticsDashboardProps {
   feedbackError: string | null;
   onRefresh: () => void;
   onRefreshFeedback: () => void;
+  onNavigateToStorefront: (anchor?: string) => void;
+  onOpenCart: () => void;
+  onOpenAssistant: () => void;
 }
 
 export function AnalyticsDashboard({
@@ -22,35 +34,27 @@ export function AnalyticsDashboard({
   feedbackError,
   onRefresh,
   onRefreshFeedback,
+  onNavigateToStorefront,
+  onOpenCart,
+  onOpenAssistant,
 }: AnalyticsDashboardProps) {
   if (loading && !analytics) {
     return (
-      <section className="mx-auto max-w-7xl px-6 py-10">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-xl bg-[#F2F0EB]" />
-          ))}
-        </div>
+      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+        <SkeletonGrid count={4} columns={4} compact label="Loading analytics metrics" />
       </section>
     );
   }
 
   if (error) {
     return (
-      <section className="mx-auto max-w-7xl px-6 py-10">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DC2626]/30 bg-white p-6 text-sm text-[#991B1B]">
-          <span className="inline-flex items-center gap-2">
-            <AlertCircle className="h-4 w-4" aria-hidden="true" />
-            Failed to load analytics: {error}
-          </span>
-          <button
-            type="button"
-            onClick={onRefresh}
-            className="cursor-pointer rounded-lg border border-[#991B1B]/30 bg-white px-3 py-1.5 text-xs font-medium hover:border-[#991B1B]"
-          >
-            Retry
-          </button>
-        </div>
+      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+        <ErrorPanel
+          title="Failed to load analytics."
+          message={error}
+          onRetry={onRefresh}
+          className="mt-0"
+        />
       </section>
     );
   }
@@ -62,43 +66,114 @@ export function AnalyticsDashboard({
     1,
   );
 
-  return (
-    <section className="mx-auto max-w-7xl px-6 py-10">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E6E2DA] pb-6">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-[#141413]">
-            Accuracy Evaluation & Analytics
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-sm text-[#57534E]">
-            Live telemetry and offline Leave-One-Out evaluation computed directly from stored user interactions and recommendation requests.
-          </p>
-        </div>
+  const shortcuts = [
+    {
+      label: 'Storefront',
+      hint: 'Hero and persona switcher',
+      icon: Sparkles,
+      action: () => onNavigateToStorefront('top'),
+    },
+    {
+      label: 'For You',
+      hint: 'Personalized recommendations',
+      icon: TrendingUp,
+      action: () => onNavigateToStorefront('for-you'),
+    },
+    {
+      label: 'Catalogue',
+      hint: 'Search, filter and sort',
+      icon: LayoutGrid,
+      action: () => onNavigateToStorefront('catalog'),
+    },
+    {
+      label: 'Feed',
+      hint: 'Popular, recent and similar',
+      icon: Sparkles,
+      action: () => onNavigateToStorefront('feed'),
+    },
+    {
+      label: 'Wishlist',
+      hint: 'Saved products',
+      icon: Heart,
+      action: () => onNavigateToStorefront('wishlist'),
+    },
+    {
+      label: 'Cart',
+      hint: 'Review and purchase',
+      icon: ShoppingBag,
+      action: onOpenCart,
+    },
+    {
+      label: 'Assistant',
+      hint: 'Ask about products',
+      icon: MessageCircle,
+      action: onOpenAssistant,
+    },
+    {
+      label: 'API Docs',
+      hint: 'Open REST API reference',
+      icon: LayoutGrid,
+      action: () => window.open('/docs', '_blank', 'noopener,noreferrer'),
+    },
+  ];
 
-        <div className="flex items-center gap-3">
-          <a
-            href="/docs"
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-lg border border-[#E6E2DA] bg-white px-4 py-2 text-xs font-medium text-[#141413] hover:border-[#141413] whitespace-nowrap"
-          >
-            Open API Docs
-          </a>
-          <button
-            type="button"
-            onClick={onRefresh}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#141413] px-4 py-2 text-xs font-medium text-white hover:bg-[#2C2C2A] whitespace-nowrap"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh Metrics
-          </button>
+  return (
+    <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+      <SectionHeading
+        eyebrow="Dashboard"
+        title="Evaluation & Analytics Dashboard"
+        description="Live telemetry and offline Leave-One-Out evaluation computed directly from stored user interactions and recommendation requests."
+        action={
+          <>
+            <a
+              href="/docs"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-10 items-center rounded-lg border border-[#E6E2DA] bg-white px-4 py-2 text-xs font-medium text-[#141413] transition-colors hover:border-[#141413] whitespace-nowrap"
+            >
+              Open API Docs
+            </a>
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#141413] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#2C2C2A] whitespace-nowrap"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Refresh Metrics
+            </button>
+          </>
+        }
+      />
+
+      <div className="mt-6 rounded-xl border border-[#E6E2DA] bg-white p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-base font-semibold text-[#141413]">
+            Feature shortcuts
+          </h2>
+          <span className="text-xs text-[#78716C]">Every feature is one click away</span>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {shortcuts.map(({ label, hint, icon: Icon, action }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={action}
+              className="flex min-h-24 cursor-pointer flex-col items-start gap-2 rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] p-3 text-left transition-colors duration-150 hover:border-[#141413] hover:bg-white"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#F2F0EB] text-[#9A3412]">
+                <Icon className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="text-xs font-medium text-[#141413]">{label}</span>
+              <span className="text-[11px] leading-snug text-[#78716C]">{hint}</span>
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Primary KPI Strip */}
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-[#E6E2DA] bg-white p-5">
           <div className="text-xs font-medium text-[#78716C]">Catalog & Users</div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#141413]">
+          <div className="mt-2 font-mono text-xl font-semibold tabular-nums sm:text-2xl text-[#141413]">
             {analytics.totalProducts} products
           </div>
           <div className="mt-1 text-xs tabular-nums text-[#57534E]">
@@ -108,7 +183,7 @@ export function AnalyticsDashboard({
 
         <div className="rounded-xl border border-[#E6E2DA] bg-white p-5">
           <div className="text-xs font-medium text-[#78716C]">Tracked Interactions</div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#141413]">
+          <div className="mt-2 font-mono text-xl font-semibold tabular-nums sm:text-2xl text-[#141413]">
             {analytics.totalInteractions}
           </div>
           <div className="mt-1 text-xs tabular-nums text-[#57534E]">
@@ -118,7 +193,7 @@ export function AnalyticsDashboard({
 
         <div className="rounded-xl border border-[#E6E2DA] bg-white p-5">
           <div className="text-xs font-medium text-[#78716C]">Recommendation CTR</div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#9A3412]">
+          <div className="mt-2 font-mono text-xl font-semibold tabular-nums sm:text-2xl text-[#9A3412]">
             {analytics.recommendationCtr}%
           </div>
           <div className="mt-1 text-xs tabular-nums text-[#57534E]">
@@ -130,7 +205,7 @@ export function AnalyticsDashboard({
           <div className="text-xs font-medium text-[#78716C]">
             Precision@{analytics.evaluation.k} / Recall@{analytics.evaluation.k}
           </div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#16A34A]">
+          <div className="mt-2 font-mono text-xl font-semibold tabular-nums sm:text-2xl text-[#16A34A]">
             {analytics.evaluation.precisionAtK}% / {analytics.evaluation.recallAtK}%
           </div>
           <div className="mt-1 text-xs tabular-nums text-[#57534E]">
@@ -232,42 +307,76 @@ export function AnalyticsDashboard({
         onRetry={onRefreshFeedback}
       />
 
-      {/* Live Interaction Stream Table */}
       <div className="mt-8 rounded-xl border border-[#E6E2DA] bg-white">
-        <div className="border-b border-[#E6E2DA] px-6 py-4">
+        <div className="border-b border-[#E6E2DA] px-4 py-4 sm:px-6">
           <h2 className="font-display text-lg font-semibold text-[#141413]">
             Recent User Interactions
           </h2>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-[#E6E2DA] bg-[#FAF9F6] text-xs font-medium text-[#78716C]">
-              <tr>
-                <th className="px-6 py-3">User ID</th>
-                <th className="px-6 py-3">Product</th>
-                <th className="px-6 py-3">Action</th>
-                <th className="px-6 py-3">Source</th>
-                <th className="px-6 py-3 text-right">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F0EDE6]">
+        {analytics.recentInteractions.length === 0 ? (
+          <EmptyState
+            compact
+            title="No interactions yet"
+            description="Browse the catalogue or interact with a product to populate this live stream."
+          />
+        ) : (
+          <>
+            <div className="divide-y divide-[#F0EDE6] sm:hidden">
               {analytics.recentInteractions.map((row) => (
-                <tr key={row.id} className="hover:bg-[#FAF9F6]">
-                  <td className="px-6 py-3 font-mono text-xs text-[#141413]">{row.userId}</td>
-                  <td className="px-6 py-3 font-medium text-[#141413]">{row.productName}</td>
-                  <td className="px-6 py-3 font-mono text-xs text-[#9A3412]">
-                    {row.interactionType}
-                  </td>
-                  <td className="px-6 py-3 text-xs text-[#57534E]">{row.source}</td>
-                  <td className="px-6 py-3 text-right font-mono text-xs tabular-nums text-[#78716C]">
-                    {new Date(row.timestamp).toLocaleString()}
-                  </td>
-                </tr>
+                <div key={row.id} className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 font-medium text-[#141413] break-words">
+                      {row.productName}
+                    </span>
+                    <span className="shrink-0 rounded-md bg-[#F2F0EB] px-2 py-1 font-mono text-[11px] text-[#9A3412]">
+                      {row.interactionType}
+                    </span>
+                  </div>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[#57534E]">
+                    <dt className="font-medium text-[#78716C]">User</dt>
+                    <dd className="truncate font-mono text-right text-[#141413]">{row.userId}</dd>
+                    <dt className="font-medium text-[#78716C]">Source</dt>
+                    <dd className="truncate text-right">{row.source}</dd>
+                    <dt className="font-medium text-[#78716C]">Time</dt>
+                    <dd className="font-mono text-right tabular-nums">
+                      {new Date(row.timestamp).toLocaleString()}
+                    </dd>
+                  </dl>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </div>
+
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-[#E6E2DA] bg-[#FAF9F6] text-xs font-medium text-[#78716C]">
+                  <tr>
+                    <th className="px-6 py-3">User ID</th>
+                    <th className="px-6 py-3">Product</th>
+                    <th className="px-6 py-3">Action</th>
+                    <th className="px-6 py-3">Source</th>
+                    <th className="px-6 py-3 text-right">Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F0EDE6]">
+                  {analytics.recentInteractions.map((row) => (
+                    <tr key={row.id} className="hover:bg-[#FAF9F6]">
+                      <td className="px-6 py-3 font-mono text-xs text-[#141413]">{row.userId}</td>
+                      <td className="px-6 py-3 font-medium text-[#141413]">{row.productName}</td>
+                      <td className="px-6 py-3 font-mono text-xs text-[#9A3412]">
+                        {row.interactionType}
+                      </td>
+                      <td className="px-6 py-3 text-xs text-[#57534E]">{row.source}</td>
+                      <td className="px-6 py-3 text-right font-mono text-xs tabular-nums text-[#78716C]">
+                        {new Date(row.timestamp).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

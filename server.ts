@@ -18,6 +18,7 @@ import {
   getUserPersonas,
   incrementRecommendationMetrics,
   initializeStorage,
+  invalidateProductsCache,
   recordFeedback,
   recordInteraction,
   removeFeedback,
@@ -63,6 +64,18 @@ const VALID_SOURCES = new Set<InteractionSource>([
   'similar',
   'popular',
 ]);
+
+const recommenderCache = new WeakMap<Product[], HybridRecommender>();
+
+function getSharedRecommender(): HybridRecommender {
+  const products = getAllProducts();
+  let recommender = recommenderCache.get(products);
+  if (!recommender) {
+    recommender = new HybridRecommender(products);
+    recommenderCache.set(products, recommender);
+  }
+  return recommender;
+}
 
 class HttpError extends Error {
   constructor(
@@ -259,6 +272,7 @@ function handleGetItems(_req: Request, res: Response): void {
 function handleCreateItem(req: Request, res: Response): void {
   try {
     const item = createItem(parseCreateItemBody(req.body) as any);
+    invalidateProductsCache();
     recommendationCache.clear();
     res.status(201).json({ item });
   } catch (error) {
@@ -271,6 +285,7 @@ function handleUpdateItem(req: Request, res: Response): void {
     const id = parseItemId(req.params.id);
     if (!getDbItemById(id)) throw new HttpError(404, `Item ${id} not found.`);
     const item = updateItem(id, parseUpdateItemBody(req.body));
+    invalidateProductsCache();
     recommendationCache.clear();
     res.json({ item });
   } catch (error) {
@@ -283,6 +298,7 @@ function handleDeleteItem(req: Request, res: Response): void {
     const id = parseItemId(req.params.id);
     if (!getDbItemById(id)) throw new HttpError(404, `Item ${id} not found.`);
     deleteItem(id);
+    invalidateProductsCache();
     recommendationCache.clear();
     res.json({ status: 'deleted', id });
   } catch (error) {
@@ -387,7 +403,7 @@ function handleCreateRecommendations(req: Request, res: Response): void {
       return;
     }
 
-    const recommender = new HybridRecommender(getAllProducts());
+    const recommender = getSharedRecommender();
     const base = recommender.recommendForUser(
       userId,
       getAllInteractions(),
@@ -641,7 +657,7 @@ async function startServer() {
       return;
     }
 
-    const recommender = new HybridRecommender(getAllProducts());
+    const recommender = getSharedRecommender();
     const recommendations = recommender.getPopularRecommendations(
       getAllInteractions(),
       limit,
@@ -669,7 +685,7 @@ async function startServer() {
       return;
     }
 
-    const recommender = new HybridRecommender(getAllProducts());
+    const recommender = getSharedRecommender();
     const recommendations = recommender.getSimilarProducts(
       product_id,
       getAllInteractions(),
@@ -696,7 +712,7 @@ async function startServer() {
       return;
     }
 
-    const recommender = new HybridRecommender(getAllProducts());
+    const recommender = getSharedRecommender();
     const result = recommender.recommendForUser(
       user_id,
       getAllInteractions(),
@@ -720,7 +736,7 @@ async function startServer() {
       return;
     }
 
-    const recommender = new HybridRecommender(getAllProducts());
+    const recommender = getSharedRecommender();
     const feed = recommender.buildFeed(user_id, getAllInteractions(), getAllFeedback());
     recommendationCache.set(cacheKey, feed);
     res.json({ ...feed, cacheHit: false });

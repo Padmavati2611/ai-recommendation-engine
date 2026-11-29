@@ -1,6 +1,6 @@
 import { Heart, Info, Plus, Star } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { InteractionSource, InteractionType, Product, ScoreBreakdown } from '../types.ts';
+import type { InteractionSource, InteractionType, Product, ScoreBreakdown } from '../types.ts';
 import { formatINR } from '../utils/currency.ts';
 
 interface ProductCardProps {
@@ -36,29 +36,34 @@ export function ProductCard({
   const [showBreakdown, setShowBreakdown] = useState(false);
 
   return (
-    <article className="group flex flex-col justify-between rounded-xl border border-[#E6E2DA] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-14px_rgba(20,20,19,0.18)]">
+    <article className="group flex flex-col justify-between overflow-hidden rounded-xl border border-[#E6E2DA] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-14px_rgba(20,20,19,0.18)]">
       <div>
         <div className="relative aspect-4/3 w-full overflow-hidden rounded-t-xl bg-[#F2F0EB]">
-          {!imgError ? (
-            <img
-              src={product.image}
-              alt={product.name}
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
-              onClick={() => onSelect(product, source)}
-              className="h-full w-full cursor-pointer object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-            />
-          ) : (
-            <div
-              onClick={() => onSelect(product, source)}
-              className="flex h-full w-full cursor-pointer flex-col items-center justify-center bg-[#EDEAE3] px-4 text-center"
-            >
-              <span className="font-display text-base font-semibold text-[#141413]">
-                {product.name}
+          <button
+            type="button"
+            onClick={() => onSelect(product, source)}
+            aria-label={`Open ${product.name} details`}
+            className="block h-full w-full cursor-pointer"
+          >
+            {!imgError ? (
+              <img
+                src={product.image}
+                alt={product.name}
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                decoding="async"
+                onError={() => setImgError(true)}
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+              />
+            ) : (
+              <span className="flex h-full w-full flex-col items-center justify-center bg-[#EDEAE3] px-4 text-center">
+                <span className="font-display text-base font-semibold text-[#141413]">
+                  {product.name}
+                </span>
+                <span className="mt-1 text-xs text-[#78716C]">{product.category}</span>
               </span>
-              <span className="mt-1 text-xs text-[#78716C]">{product.category}</span>
-            </div>
-          )}
+            )}
+          </button>
 
           <button
             type="button"
@@ -72,7 +77,7 @@ export function ProductCard({
               e.stopPropagation();
               onToggleWishlist(product, source);
             }}
-            className={`absolute right-3 top-3 flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] ${
+            className={`absolute right-3 top-3 flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] ${
               isWishlisted
                 ? 'border-[#9A3412] bg-[#9A3412] text-white hover:bg-[#7C2D12]'
                 : 'border-[#E6E2DA] bg-white/95 text-[#141413] hover:border-[#9A3412] hover:text-[#9A3412]'
@@ -82,7 +87,7 @@ export function ProductCard({
           </button>
         </div>
 
-        <div className="p-5">
+        <div className="p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2 text-xs text-[#78716C]">
             <div className="flex items-center gap-1.5 truncate">
               <span>{product.category}</span>
@@ -106,7 +111,7 @@ export function ProductCard({
                 title="View recommendation score breakdown"
                 aria-expanded={showBreakdown}
                 aria-controls={`breakdown-${product.id}`}
-                className="inline-flex cursor-pointer items-center gap-1 font-mono text-xs font-medium tabular-nums text-[#9A3412] hover:underline shrink-0"
+                 className="inline-flex min-h-9 cursor-pointer items-center gap-1 font-mono text-xs font-medium tabular-nums text-[#9A3412] hover:underline shrink-0"
               >
                 <Info className="h-3.5 w-3.5" aria-hidden="true" />
                 {Math.round(score * 100)}% match
@@ -163,7 +168,7 @@ export function ProductCard({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-t border-[#F0EDE6] px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#F0EDE6] px-4 py-3.5 sm:px-5">
         <span className="font-mono text-base font-medium tabular-nums text-[#141413]">
           {formatINR(product.price)}
         </span>
@@ -172,7 +177,8 @@ export function ProductCard({
           <button
             type="button"
             onClick={() => onSelect(product, source)}
-            className="cursor-pointer rounded-lg border border-[#E6E2DA] px-3 py-2 text-xs font-medium text-[#44403C] transition-colors duration-150 hover:border-[#141413] hover:text-[#141413] whitespace-nowrap shrink-0"
+            aria-label={`View details for ${product.name}`}
+            className="min-h-10 cursor-pointer rounded-lg border border-[#E6E2DA] px-3 py-2 text-xs font-medium text-[#44403C] transition-colors duration-150 hover:border-[#141413] hover:text-[#141413] whitespace-nowrap shrink-0"
           >
             Details
           </button>
@@ -181,7 +187,7 @@ export function ProductCard({
             onClick={() => {
               void onInteract(product, 'add_to_cart', source);
             }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#141413] px-3.5 py-2 text-xs font-medium text-[#FAF9F6] transition-colors duration-150 hover:bg-[#9A3412] whitespace-nowrap shrink-0"
+            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-[#141413] px-3.5 py-2 text-xs font-medium text-[#FAF9F6] transition-colors duration-150 hover:bg-[#9A3412] whitespace-nowrap shrink-0"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Add to Cart

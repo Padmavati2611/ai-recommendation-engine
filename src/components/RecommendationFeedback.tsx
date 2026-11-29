@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Star } from 'lucide-react';
+import { AlertCircle, Check, Star, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 export interface FeedbackDraft {
@@ -85,13 +85,14 @@ export function RecommendationFeedback({
               setHelpful(true);
               setLocalError(null);
             }}
-            className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] disabled:cursor-not-allowed disabled:opacity-60 ${
               helpful === true
                 ? 'border-[#166534] bg-[#ECFDF5] text-[#166534]'
                 : 'border-[#E6E2DA] bg-white text-[#57534E] hover:border-[#166534] hover:text-[#166534]'
             }`}
           >
-            👍 Helpful
+            <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+            Helpful
           </button>
           <button
             type="button"
@@ -102,13 +103,14 @@ export function RecommendationFeedback({
               setHelpful(false);
               setLocalError(null);
             }}
-            className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] disabled:cursor-not-allowed disabled:opacity-60 ${
               helpful === false
                 ? 'border-[#DC2626]/40 bg-[#FEF2F2] text-[#991B1B]'
                 : 'border-[#E6E2DA] bg-white text-[#57534E] hover:border-[#991B1B] hover:text-[#991B1B]'
             }`}
           >
-            👎 Not Helpful
+            <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
+            Not Helpful
           </button>
         </div>
 
@@ -124,7 +126,7 @@ export function RecommendationFeedback({
                 setRating(star);
                 setLocalError(null);
               }}
-              className="cursor-pointer rounded p-0.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#9A3412] disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#9A3412] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Star
                 className={`h-4 w-4 ${rating != null && star <= rating ? 'fill-[#B45309] text-[#B45309]' : 'text-[#A8A29E]'}`}
@@ -168,7 +170,7 @@ export function RecommendationFeedback({
           <button
             type="submit"
             disabled={helpful === null}
-            className="cursor-pointer rounded-lg bg-[#141413] px-3 py-1.5 text-[11px] font-medium text-[#FAF9F6] transition-colors hover:bg-[#9A3412] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-9 cursor-pointer rounded-lg bg-[#141413] px-3 py-1.5 text-[11px] font-medium text-[#FAF9F6] transition-colors hover:bg-[#9A3412] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Save feedback
           </button>

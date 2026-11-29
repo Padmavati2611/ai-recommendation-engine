@@ -1,4 +1,4 @@
-import {
+import type {
   FeedbackItem,
   FeedResponse,
   Interaction,
@@ -134,14 +134,24 @@ function roundScore(val: number): number {
 
 export class HybridRecommender {
   private products: Product[];
+  private productById: Map<string, Product>;
   private tfidfVectors: Map<string, Map<string, number>>;
+  private popularityCache = new WeakMap<Interaction[], Map<string, number>>();
+  private userVectorCache = new WeakMap<
+    Interaction[],
+    Map<string, Map<string, number>>
+  >();
 
   constructor(products: Product[]) {
     this.products = products;
+    this.productById = new Map(products.map((product) => [product.id, product]));
     this.tfidfVectors = buildTfIdfVectors(products);
   }
 
   private getProductPopularityMap(interactions: Interaction[]): Map<string, number> {
+    const cached = this.popularityCache.get(interactions);
+    if (cached) return cached;
+
     const rawCounts = new Map<string, number>();
     for (const interaction of interactions) {
       const weight = INTERACTION_WEIGHTS[interaction.interactionType] ?? 1;
@@ -163,7 +173,29 @@ export class HybridRecommender {
       const combined = 0.55 * product.popularityScore + 0.25 * dynamicNorm + 0.2 * ratingNorm;
       result.set(product.id, roundScore(combined));
     }
+    this.popularityCache.set(interactions, result);
     return result;
+  }
+
+  private getUserVectors(
+    interactions: Interaction[],
+  ): Map<string, Map<string, number>> {
+    const cached = this.userVectorCache.get(interactions);
+    if (cached) return cached;
+
+    const userVectors = new Map<string, Map<string, number>>();
+    for (const interaction of interactions) {
+      let vec = userVectors.get(interaction.userId);
+      if (!vec) {
+        vec = new Map<string, number>();
+        userVectors.set(interaction.userId, vec);
+      }
+      const w = INTERACTION_WEIGHTS[interaction.interactionType] ?? 1.0;
+      vec.set(interaction.productId, (vec.get(interaction.productId) ?? 0) + w);
+    }
+
+    this.userVectorCache.set(interactions, userVectors);
+    return userVectors;
   }
 
   public getPopularRecommendations(
@@ -208,7 +240,7 @@ export class HybridRecommender {
     limit = 4,
     feedback: FeedbackItem[] = [],
   ): RecommendationItem[] {
-    const target = this.products.find((p) => p.id === targetProductId);
+    const target = this.productById.get(targetProductId);
     if (!target) return [];
 
     const targetTfIdf = this.tfidfVectors.get(target.id) ?? new Map<string, number>();
@@ -284,23 +316,18 @@ export class HybridRecommender {
     const userTfIdf = new Map<string, number>();
     const dim = this.products[0]?.semanticVector.length ?? 10;
     const userSemantic = new Array<number>(dim).fill(0);
-    const productAffinityByUser = new Map<string, number>();
     const categoryAffinity = new Map<string, number>();
 
     let totalWeight = 0;
 
     userInteractions.forEach((interaction, index) => {
-      const product = this.products.find((p) => p.id === interaction.productId);
+      const product = this.productById.get(interaction.productId);
       if (!product) return;
 
       const recencyDecay = Math.pow(0.92, index);
       const weight = (INTERACTION_WEIGHTS[interaction.interactionType] ?? 1.0) * recencyDecay;
       totalWeight += weight;
 
-      productAffinityByUser.set(
-        product.id,
-        (productAffinityByUser.get(product.id) ?? 0) + weight,
-      );
       categoryAffinity.set(
         product.category,
         (categoryAffinity.get(product.category) ?? 0) + weight,
@@ -325,16 +352,7 @@ export class HybridRecommender {
     }
 
     // Build User-Item Collaborative Filtering matrix across other users
-    const userVectors = new Map<string, Map<string, number>>();
-    for (const interaction of allInteractions) {
-      if (!userVectors.has(interaction.userId)) {
-        userVectors.set(interaction.userId, new Map<string, number>());
-      }
-      const vec = userVectors.get(interaction.userId)!;
-      const w = INTERACTION_WEIGHTS[interaction.interactionType] ?? 1.0;
-      vec.set(interaction.productId, (vec.get(interaction.productId) ?? 0) + w);
-    }
-
+    const userVectors = this.getUserVectors(allInteractions);
     const targetVec = userVectors.get(userId) ?? new Map<string, number>();
     const peerSimilarities = new Map<string, number>();
     for (const [otherUserId, otherVec] of userVectors.entries()) {
@@ -347,12 +365,19 @@ export class HybridRecommender {
 
     // Strongest recent anchor product for personalized explanation
     const latestInteraction = userInteractions[0];
-    const latestProduct = this.products.find((p) => p.id === latestInteraction?.productId);
+    const latestProduct = latestInteraction
+      ? this.productById.get(latestInteraction.productId)
+      : undefined;
 
     const topCategoryEntry = [...categoryAffinity.entries()].sort((a, b) => b[1] - a[1])[0];
     const topCategory = topCategoryEntry?.[0];
 
     const interactedIds = new Set(userInteractions.map((i) => i.productId));
+    const purchasedIds = new Set(
+      userInteractions
+        .filter((i) => i.interactionType === 'purchase')
+        .map((i) => i.productId),
+    );
 
     const scored: RecommendationItem[] = this.products
       .filter((product) => (excludeInteracted ? !interactedIds.has(product.id) : true))
@@ -378,10 +403,7 @@ export class HybridRecommender {
         const popularityScore = popMap.get(product.id) ?? product.popularityScore;
 
         // Slightly down-weight already-purchased items so discovery favors fresh products
-        const alreadyPurchased = userInteractions.some(
-          (i) => i.productId === product.id && i.interactionType === 'purchase',
-        );
-        const discoveryPenalty = alreadyPurchased ? 0.65 : 1.0;
+        const discoveryPenalty = purchasedIds.has(product.id) ? 0.65 : 1.0;
 
         const adjustment = adjustments.get(product.id) ?? 0;
         const rawFinal =
@@ -399,7 +421,7 @@ export class HybridRecommender {
         let bestAnchorSim = -1;
         for (const int of userInteractions) {
           if (int.productId === product.id) continue;
-          const anchor = this.products.find((p) => p.id === int.productId);
+          const anchor = this.productById.get(int.productId);
           if (!anchor) continue;
           const sim = cosineDense(anchor.semanticVector, product.semanticVector);
           if (sim > bestAnchorSim) {
@@ -471,7 +493,7 @@ export class HybridRecommender {
     const recentlyViewed: Product[] = [];
     for (const item of userHistory) {
       if (seenIds.has(item.productId)) continue;
-      const prod = this.products.find((p) => p.id === item.productId);
+      const prod = this.productById.get(item.productId);
       if (prod) {
         seenIds.add(item.productId);
         recentlyViewed.push(prod);

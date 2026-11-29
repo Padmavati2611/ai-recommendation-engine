@@ -1,5 +1,6 @@
-import { AlertCircle, Star, ThumbsDown, ThumbsUp, TrendingUp } from 'lucide-react';
-import { FeedbackStats } from '../types.ts';
+import { Star, ThumbsDown, ThumbsUp, TrendingUp } from 'lucide-react';
+import { EmptyState, ErrorPanel, SectionHeading, SkeletonGrid } from './ui.tsx';
+import type { FeedbackStats } from '../types.ts';
 
 interface FeedbackDashboardProps {
   stats: FeedbackStats | null;
@@ -11,34 +12,27 @@ interface FeedbackDashboardProps {
 export function FeedbackDashboard({ stats, loading, error, onRetry }: FeedbackDashboardProps) {
   if (loading && !stats) {
     return (
-      <section className="mt-8 rounded-xl border border-[#E6E2DA] bg-white p-6">
+      <section className="mt-8 rounded-xl border border-[#E6E2DA] bg-white p-4 sm:p-6">
         <div className="h-5 w-48 animate-pulse rounded bg-[#F2F0EB]" />
-        <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-24 animate-pulse rounded-lg bg-[#F2F0EB]" />
-          ))}
-        </div>
+        <SkeletonGrid
+          count={5}
+          columns={5}
+          compact
+          label="Loading feedback analytics"
+          className="mt-5"
+        />
       </section>
     );
   }
 
   if (error && !stats) {
     return (
-      <section className="mt-8 rounded-xl border border-[#DC2626]/30 bg-[#FEF2F2] p-6 text-sm text-[#991B1B]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-2">
-            <AlertCircle className="h-4 w-4" aria-hidden="true" />
-            Failed to load feedback analytics: {error}
-          </span>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="cursor-pointer rounded-lg border border-[#991B1B]/30 bg-white px-3 py-1.5 text-xs font-medium hover:border-[#991B1B]"
-          >
-            Retry
-          </button>
-        </div>
-      </section>
+      <ErrorPanel
+        className="mt-8"
+        title="Failed to load feedback analytics."
+        message={error}
+        onRetry={onRetry}
+      />
     );
   }
 
@@ -79,26 +73,29 @@ export function FeedbackDashboard({ stats, loading, error, onRetry }: FeedbackDa
   ];
 
   return (
-    <section className="mt-8 rounded-xl border border-[#E6E2DA] bg-white p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#E6E2DA] pb-4">
-        <div>
-          <h2 className="font-display text-xl font-semibold text-[#141413]">
-            Recommendation Feedback & Accuracy Tracker
-          </h2>
-          <p className="mt-1 text-sm text-[#57534E]">
-            Calculated only from feedback saved in SQLite. Helpful and Not Helpful signals apply a ranking adjustment capped at ±5%.
-          </p>
-        </div>
-        {loading && <span className="text-xs text-[#78716C]">Refreshing…</span>}
+    <section className="mt-8 rounded-xl border border-[#E6E2DA] bg-white p-4 sm:p-6">
+      <div>
+        <SectionHeading
+          eyebrow="User signals"
+          title="Feedback & Accuracy Tracker"
+          description="Calculated only from feedback saved in SQLite. Helpful and Not Helpful signals apply a ranking adjustment capped at ±5%."
+          action={
+            loading ? (
+              <span className="text-xs text-[#78716C]" role="status">
+                Refreshing…
+              </span>
+            ) : undefined
+          }
+        />
       </div>
 
       {stats.total === 0 ? (
-        <div className="mt-6 rounded-lg border border-dashed border-[#E6E2DA] bg-[#FAF9F6] p-8 text-center">
-          <p className="font-display text-base font-semibold text-[#141413]">No feedback yet</p>
-          <p className="mt-1 text-sm text-[#57534E]">
-            Use the Helpful / Not Helpful controls on any recommendation card to start tracking accuracy.
-          </p>
-        </div>
+        <EmptyState
+          compact
+          icon={<TrendingUp className="h-6 w-6" aria-hidden="true" />}
+          title="No feedback yet"
+          description="Use the Helpful / Not Helpful controls on any recommendation card to start tracking accuracy."
+        />
       ) : (
         <>
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

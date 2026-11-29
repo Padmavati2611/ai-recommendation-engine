@@ -50,7 +50,8 @@ ai-recommendation-engine/
 │   └── types.ts
 ├── src/
 │   ├── api/client.ts            # Single frontend API client (Day 11)
-│   ├── components/              # Includes feedback UI and analytics dashboard (Day 12)
+│   ├── components/              # Storefront, feedback, analytics, shared UI primitives
+│   ├── hooks/useDebouncedValue.ts # Debounced catalogue search (Day 13)
 │   └── ...                      # React components / pages
 ├── tests/
 │   ├── day12-baseline.mjs       # Baseline/regression API sweep
@@ -378,8 +379,57 @@ npm run test:smoke
 ### Known limitations
 
 - Browser visual and responsive checks were not executed because browser automation was unavailable; they are recorded as `NOT RUN` in the test document.
-- The production build emits an informational chunk-size warning because the React bundle exceeds 500 kB.
+- The Day 12 production build emitted an informational chunk-size warning; Day 13 resolves it with route-level code splitting.
 - Feedback is immutable per user/product; changing an existing vote requires deleting the user's feedback and submitting again.
+
+## Day 13 — UI/UX, Responsive Design and Performance
+
+Day 13 improves the existing storefront, dashboards, and server behavior without changing the React + Express + SQLite stack, recommendation formula, or stored data. All Day 9–12 features remain available.
+
+### UI/UX and responsive improvements
+
+- Added reusable `SectionHeading`, `EmptyState`, `ErrorPanel`, and `SkeletonGrid` primitives in `src/components/ui.tsx` so loading, error, and empty states are consistent across the storefront and dashboards.
+- Added a keyboard skip link, visible focus rings, ARIA labels/pressed states, `role="status"`/`aria-live` status messages, and touch-friendly controls (`min-h-9`/`min-h-10`/`min-h-11`).
+- Rebuilt the navbar for small screens: compact brand, icon-only wishlist/cart counters, and a horizontally scrollable mobile navigation row.
+- Made hero, persona switcher, preference form, catalogue, personalized feed, wishlist, footer, product modal, cart drawer, assistant panel, and feedback controls flow cleanly from 320 px mobile through desktop widths.
+- Replaced wide analytics tables with readable stacked interaction cards on mobile; the full table remains on larger screens.
+- Added `loading="lazy"` and `decoding="async"` to catalogue, wishlist, cart, feed, assistant, and similar-product images. The hero image stays eager with high fetch priority.
+- Replaced emoji feedback buttons with labeled lucide icons and moved toasts away from the assistant launcher.
+- Clarified dashboard entry points in the navbar, hero, and footer, and added a **Feature shortcuts** grid linking to the storefront, recommendations, catalogue, feed, wishlist, cart, assistant, and API docs.
+- Audited every button/link: added the missing catalogue retry, made product images keyboard-accessible, and made assistant error dismissal remove the failed message.
+
+### Performance and code quality
+
+- Debounced catalogue search by 250 ms with `src/hooks/useDebouncedValue.ts`, reducing API calls while typing.
+- Lazy-loaded Analytics, Wishlist, Product Detail Modal, Cart Drawer, and Shopping Assistant with `React.lazy` + `Suspense`. The main bundle is now below the Vite 500 kB warning threshold.
+- Cached the SQLite-backed product catalog and shared `HybridRecommender` instance; item create/update/delete routes invalidate both caches.
+- Memoized popularity maps and collaborative user vectors by interaction-array identity, avoiding repeated work in feed and analytics requests.
+- Replaced full-catalog product lookups with direct indexed DB lookups and user-scoped feedback reads.
+- Made metric reads SELECT-only; writes remain explicit through increment/set helpers.
+- Removed the unused per-user affinity map, consolidated repeated `products.find` loops with a `Map`, and grouped analytics interactions by user.
+- Fixed the assistant's student budget default so an explicit minimum price is not overridden by the default `₹20,000` ceiling.
+- Converted type-only imports and guarded `localStorage`/`sessionStorage` failures without breaking the UI.
+
+### Day 13 verification
+
+```bash
+npm run lint
+npm run build
+npm run dev
+```
+
+In a second terminal:
+
+```bash
+npm run test:baseline
+npm run test:smoke
+```
+
+Expected results: `19 PASS, 0 FAIL` for baseline and `10 PASS, 0 FAIL` for smoke. The build completes without the previous chunk-size warning.
+
+### Visual review checklist
+
+Browser automation was not available, so screenshots should be captured manually at desktop and mobile widths for: storefront hero + For You, catalogue search/category filters, personalized feed, product detail modal, cart drawer, wishlist, assistant panel, and analytics dashboard (including the feature shortcuts grid and mobile interaction cards).
 
 ## Phase 8 – Wishlist / Favorites System
 

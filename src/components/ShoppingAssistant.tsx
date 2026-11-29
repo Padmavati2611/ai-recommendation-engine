@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.ts';
-import { AssistantChatMessage, Product } from '../types.ts';
+import type { AssistantChatMessage, Product } from '../types.ts';
 import { formatINR } from '../utils/currency.ts';
 
 const WELCOME_MESSAGE: AssistantChatMessage = {
@@ -28,6 +28,8 @@ const SUGGESTIONS = [
 ];
 
 interface ShoppingAssistantProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   userId: string;
   isWishlisted: (productId: string) => boolean;
   onViewProduct: (product: Product) => void;
@@ -88,6 +90,8 @@ function AssistantProductCard({
               src={product.image}
               alt={product.name}
               referrerPolicy="no-referrer"
+              loading="lazy"
+              decoding="async"
               onError={() => setImgError(true)}
               className="h-full w-full object-cover"
             />
@@ -120,7 +124,7 @@ function AssistantProductCard({
             <button
               type="button"
               onClick={onView}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E6E2DA] bg-white px-2 py-1 text-[11px] font-medium text-[#44403C] transition-colors hover:border-[#141413] hover:text-[#141413]"
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md border border-[#E6E2DA] bg-white px-2 py-1 text-[11px] font-medium text-[#44403C] transition-colors hover:border-[#141413] hover:text-[#141413]"
             >
               View Product
               <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -128,7 +132,7 @@ function AssistantProductCard({
             <button
               type="button"
               onClick={onAddToCart}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-[#141413] px-2 py-1 text-[11px] font-medium text-[#FAF9F6] transition-colors hover:bg-[#9A3412]"
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md bg-[#141413] px-2 py-1 text-[11px] font-medium text-[#FAF9F6] transition-colors hover:bg-[#9A3412]"
             >
               <Plus className="h-3 w-3" aria-hidden="true" />
               Add to Cart
@@ -155,13 +159,14 @@ function AssistantProductCard({
 }
 
 export function ShoppingAssistant({
+  open,
+  onOpenChange,
   userId,
   isWishlisted,
   onViewProduct,
   onAddToCart,
   onToggleWishlist,
 }: ShoppingAssistantProps) {
-  const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<AssistantChatMessage[]>(() => loadMessages(userId));
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -240,6 +245,14 @@ export function ShoppingAssistant({
     void send(text, base);
   };
 
+  const dismissError = () => {
+    setMessages((prev) => {
+      if (prev.length === 0 || prev[prev.length - 1].role !== 'user') return prev;
+      return prev.slice(0, -1);
+    });
+    setError(null);
+  };
+
   const clearChat = () => {
     setMessages([WELCOME_MESSAGE]);
     setInput('');
@@ -259,7 +272,7 @@ export function ShoppingAssistant({
           aria-label="AI Shopping Assistant"
           className="fixed inset-x-3 bottom-20 z-40 flex h-[min(70vh,600px)] max-h-[calc(100dvh-6.5rem)] flex-col overflow-hidden rounded-2xl border border-[#E6E2DA] bg-[#FAF9F6] shadow-[0_24px_60px_-20px_rgba(20,20,19,0.35)] sm:inset-x-auto sm:right-5 sm:w-[400px]"
         >
-          <header className="flex items-center gap-3 border-b border-[#E6E2DA] bg-white px-4 py-3">
+          <header className="flex items-center gap-2 border-b border-[#E6E2DA] bg-white px-3 py-3 sm:gap-3 sm:px-4">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#9A3412] text-white">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
             </div>
@@ -276,16 +289,16 @@ export function ShoppingAssistant({
               onClick={clearChat}
               title="Clear chat"
               aria-label="Clear chat"
-              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E6E2DA] text-[#57534E] transition-colors hover:border-[#141413] hover:text-[#141413]"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E6E2DA] text-[#57534E] transition-colors hover:border-[#141413] hover:text-[#141413]"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => onOpenChange(false)}
               title="Close assistant"
               aria-label="Close assistant"
-              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E6E2DA] text-[#57534E] transition-colors hover:border-[#141413] hover:text-[#141413]"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E6E2DA] text-[#57534E] transition-colors hover:border-[#141413] hover:text-[#141413]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -323,7 +336,7 @@ export function ShoppingAssistant({
                             product={product}
                             wishlisted={isWishlisted(product.id)}
                             onView={() => {
-                              setOpen(false);
+                              onOpenChange(false);
                               onViewProduct(product);
                             }}
                             onAddToCart={() => onAddToCart(product)}
@@ -368,7 +381,7 @@ export function ShoppingAssistant({
                       key={suggestion}
                       type="button"
                       onClick={() => void send(suggestion)}
-                      className="cursor-pointer rounded-full border border-[#E6E2DA] bg-white px-2.5 py-1.5 text-left text-[11px] text-[#57534E] transition-colors hover:border-[#9A3412] hover:text-[#9A3412]"
+                      className="min-h-9 cursor-pointer rounded-full border border-[#E6E2DA] bg-white px-2.5 py-1.5 text-left text-[11px] text-[#57534E] transition-colors hover:border-[#9A3412] hover:text-[#9A3412]"
                     >
                       {suggestion}
                     </button>
@@ -386,15 +399,15 @@ export function ShoppingAssistant({
                 <button
                   type="button"
                   onClick={retryLast}
-                  className="cursor-pointer font-semibold underline"
+                  className="min-h-9 cursor-pointer px-1 font-semibold underline"
                 >
                   Retry
                 </button>
                 <button
                   type="button"
-                  onClick={() => setError(null)}
+                  onClick={dismissError}
                   aria-label="Dismiss error"
-                  className="cursor-pointer"
+                  className="flex min-h-9 w-9 cursor-pointer items-center justify-center"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -416,13 +429,13 @@ export function ShoppingAssistant({
               maxLength={1000}
               aria-label="Message AI Shopping Assistant"
               placeholder="Ask about products, budget, ratings..."
-              className="min-w-0 flex-1 rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] px-3 py-2 text-xs text-[#141413] placeholder:text-[#78716C] focus:border-[#141413] focus:outline-none"
+              className="min-h-10 min-w-0 flex-1 rounded-lg border border-[#E6E2DA] bg-[#FAF9F6] px-3 py-2 text-xs text-[#141413] placeholder:text-[#78716C] focus:border-[#141413] focus:outline-none"
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
               aria-label="Send message"
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#9A3412] text-white transition-colors hover:bg-[#7C2D12] disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#9A3412] text-white transition-colors hover:bg-[#7C2D12] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Send className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -432,10 +445,10 @@ export function ShoppingAssistant({
 
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => onOpenChange(!open)}
         aria-label={open ? 'Close AI Shopping Assistant' : 'Open AI Shopping Assistant'}
         aria-expanded={open}
-        className="fixed bottom-5 right-5 z-40 inline-flex h-13 cursor-pointer items-center gap-2 rounded-full bg-[#141413] px-4 text-sm font-medium text-[#FAF9F6] shadow-[0_10px_28px_-10px_rgba(20,20,19,0.55)] transition-colors hover:bg-[#9A3412] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412]"
+        className="fixed right-5 bottom-5 z-40 inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-[#141413] px-4 text-sm font-medium text-[#FAF9F6] shadow-[0_10px_28px_-10px_rgba(20,20,19,0.55)] transition-colors hover:bg-[#9A3412] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9A3412] sm:h-13"
       >
         {open ? (
           <X className="h-5 w-5" aria-hidden="true" />

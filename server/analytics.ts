@@ -6,7 +6,7 @@ import {
   getRequestMetrics,
   getUserPersonas,
 } from './storage.ts';
-import { AnalyticsSummary, CategoryMetric, InteractionType } from './types.ts';
+import type { AnalyticsSummary, CategoryMetric, Interaction, InteractionType } from './types.ts';
 
 export function computeAnalyticsSummary(k = 4): AnalyticsSummary {
   const products = getAllProducts();
@@ -76,19 +76,20 @@ export function computeAnalyticsSummary(k = 4): AnalyticsSummary {
   let sumPrecision = 0;
   let sumRecall = 0;
   const coveredProductIds = new Set<string>();
+  const interactionsByUser = new Map<string, Interaction[]>();
+  for (const interaction of interactions) {
+    const list = interactionsByUser.get(interaction.userId) ?? [];
+    list.push(interaction);
+    interactionsByUser.set(interaction.userId, list);
+  }
 
   for (const uid of activeUserIds) {
-    const userInts = interactions
-      .filter((i) => i.userId === uid)
-      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    const userInts = [...(interactionsByUser.get(uid) ?? [])].sort(
+      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+    );
 
     // Collect distinct products interacted with
-    const uniqueProds: string[] = [];
-    for (const item of userInts) {
-      if (!uniqueProds.includes(item.productId)) {
-        uniqueProds.push(item.productId);
-      }
-    }
+    const uniqueProds = [...new Set(userInts.map((item) => item.productId))];
 
     // Record catalog coverage across live Top-K recs for this user
     const liveRecs = recommender.recommendForUser(uid, interactions, k, false);

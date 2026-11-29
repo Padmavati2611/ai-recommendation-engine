@@ -27,6 +27,7 @@ import {
   getItemByLegacyId,
   getItemById,
   getRecommendationFeedbackByUserAndItem,
+  getRecommendationFeedbackByUserId,
   getRecommendationFeedbackStats as dbGetRecommendationFeedbackStats,
   getUserById,
   getUserByLegacyId,
@@ -72,6 +73,7 @@ const MIGRATION_FLAG_KEY = 'legacy_store_migrated_v1';
 
 let initialized = false;
 let initError: Error | null = null;
+let productsCache: Product[] | null = null;
 
 function toIsoTimestamp(value: string | null | undefined): string {
   if (!value) return new Date().toISOString();
@@ -92,7 +94,6 @@ function ensureMetric(key: string, defaultValue = 0): void {
 }
 
 function getMetric(key: string): number {
-  ensureMetric(key, 0);
   const row = getDb().prepare('SELECT value FROM app_metrics WHERE key = ?').get(key) as
     | { value: number }
     | undefined;
@@ -336,14 +337,20 @@ function buildProductFromItemRow(row: any): Product {
 
 export function getAllProducts(): Product[] {
   ensureInitialized();
-  return (dbGetAllItems() as any[]).map(buildProductFromItemRow);
+  if (!productsCache) {
+    productsCache = (dbGetAllItems() as any[]).map(buildProductFromItemRow);
+  }
+  return productsCache;
+}
+
+export function invalidateProductsCache(): void {
+  productsCache = null;
 }
 
 export function getProductById(productId: string): Product | undefined {
-  const publicMatch = getAllProducts().find((product) => product.id === productId);
-  if (publicMatch) return publicMatch;
-  const numericMatch = resolveItemRecord(productId);
-  return numericMatch ? buildProductFromItemRow(numericMatch) : undefined;
+  ensureInitialized();
+  const record = resolveItemRecord(productId);
+  return record ? buildProductFromItemRow(record) : undefined;
 }
 
 export function getUserPersonas(): UserPersona[] {
@@ -452,8 +459,10 @@ export function getAllFeedback(): FeedbackItem[] {
 }
 
 export function getUserFeedback(userId: string): FeedbackItem[] {
-  const publicId = resolvePublicUserId(userId);
-  return getAllFeedback().filter((item) => item.userId === publicId);
+  ensureInitialized();
+  const user = resolveUserRecord(userId);
+  if (!user) return [];
+  return (getRecommendationFeedbackByUserId(user.id) as any[]).map(mapFeedbackRow);
 }
 
 export function resetUserFeedback(userId: string): number {
@@ -518,8 +527,7 @@ export function getRequestMetrics(): {
 
 export function resetUserInteractions(userId: string): void {
   ensureInitialized();
-  const user =
-    getUserByLegacyId(userId) ?? (/^\d+$/.test(userId) ? getUserById(Number(userId)) : null);
+  const user = resolveUserRecord(userId);
   if (!user) return;
   deleteInteractionsByUserId(user.id);
 }
@@ -532,4 +540,5 @@ export function getDatabaseHealth() {
 export function shutdownStorage(): void {
   closeDatabase();
   initialized = false;
+  productsCache = null;
 }

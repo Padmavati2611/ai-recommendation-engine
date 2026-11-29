@@ -1,7 +1,7 @@
 import { Check, Heart, ShoppingBag, Star, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.ts';
-import { InteractionSource, InteractionType, Product, RecommendationItem } from '../types.ts';
+import type { InteractionSource, InteractionType, Product, RecommendationItem } from '../types.ts';
 import { formatINR } from '../utils/currency.ts';
 
 interface ProductDetailModalProps {
@@ -67,23 +67,23 @@ export function ProductDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#141413]/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#141413]/50 p-2 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={product.name}
       onClick={onClose}
     >
       <div
-        className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[#E6E2DA] bg-[#FAF9F6] shadow-2xl"
+        className="relative max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-t-2xl border border-[#E6E2DA] bg-[#FAF9F6] shadow-2xl sm:max-h-[90vh] sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
           aria-label="Close product details"
-          className="absolute right-4 top-4 z-10 flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-[#E6E2DA] bg-white text-[#141413] hover:bg-[#F2F0EB]"
+          className="absolute right-3 top-3 z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border border-[#E6E2DA] bg-white text-[#141413] transition-colors hover:bg-[#F2F0EB] sm:right-4 sm:top-4"
         >
-          <X className="h-5 w-5" />
+          <X className="h-5 w-5" aria-hidden="true" />
         </button>
 
         <div className="grid grid-cols-1 md:grid-cols-2">
@@ -92,11 +92,12 @@ export function ProductDetailModal({
               src={product.image}
               alt={product.name}
               referrerPolicy="no-referrer"
+              decoding="async"
               className="h-full w-full object-cover"
             />
           </div>
 
-          <div className="flex flex-col justify-between p-6 md:p-8">
+          <div className="flex flex-col justify-between p-4 sm:p-6 md:p-8">
             <div>
               <div className="flex items-center gap-2 text-xs text-[#78716C]">
                 <span>{product.category}</span>
@@ -124,7 +125,7 @@ export function ProductDetailModal({
                 <h3 className="text-xs font-semibold tracking-wide text-[#78716C]">
                   Key Specifications
                 </h3>
-                <ul className="mt-2.5 grid grid-cols-2 gap-2 text-xs text-[#44403C]">
+                <ul className="mt-2.5 grid grid-cols-1 gap-2 text-xs text-[#44403C] sm:grid-cols-2">
                   {product.specs.map((spec) => (
                     <li key={spec} className="flex items-center gap-1.5">
                       <Check className="h-3.5 w-3.5 text-[#9A3412] shrink-0" aria-hidden="true" />
@@ -148,7 +149,7 @@ export function ProductDetailModal({
                   onClick={() => {
                     void onInteract(product, 'add_to_cart', source);
                   }}
-                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#141413] px-5 py-2.5 text-sm font-medium text-[#FAF9F6] hover:bg-[#2C2C2A] whitespace-nowrap"
+                  className="inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#141413] px-5 py-2.5 text-sm font-medium text-[#FAF9F6] transition-colors hover:bg-[#2C2C2A] whitespace-nowrap"
                 >
                   <ShoppingBag className="h-4 w-4" aria-hidden="true" />
                   Add to Cart
@@ -160,7 +161,7 @@ export function ProductDetailModal({
                     const saved = await onInteract(product, 'purchase', source);
                     if (saved) setPurchasedNotice(true);
                   }}
-                  className="cursor-pointer rounded-lg border border-[#9A3412] bg-[#9A3412] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#7C2D12] whitespace-nowrap"
+                  className="min-h-11 cursor-pointer rounded-lg border border-[#9A3412] bg-[#9A3412] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#7C2D12] whitespace-nowrap"
                 >
                   Buy Now
                 </button>
@@ -190,8 +191,8 @@ export function ProductDetailModal({
           </div>
         </div>
 
-        <div className="border-t border-[#E6E2DA] bg-white p-6 md:p-8">
-          <div className="flex items-baseline justify-between gap-4">
+        <div className="border-t border-[#E6E2DA] bg-white p-4 sm:p-6 md:p-8">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
             <h3 className="font-display text-lg font-semibold text-[#141413]">
               Similar Products
             </h3>
@@ -219,8 +220,10 @@ export function ProductDetailModal({
                     <img
                       src={item.product.image}
                       alt={item.product.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
+                       referrerPolicy="no-referrer"
+                       loading="lazy"
+                       decoding="async"
+                       className="h-full w-full object-cover"
                     />
                   </div>
                   <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-[#78716C]">
